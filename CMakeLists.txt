@@ -12,6 +12,7 @@ endif()
 
 option(BETONFX_GENERIC_EDITOR "Use JUCE's generic parameter editor instead of the custom GUI" OFF)
 option(BETONFX_BUILD_TESTS "Build the offline DSP test runner" ON)
+option(BETONFX_BUILD_SNAPSHOT "Build a tool that renders the editor to PNG files" OFF)
 option(BETONFX_COPY_AFTER_BUILD "Copy plugins into the system plugin folders after building" OFF)
 
 # ---------------------------------------------------------------------------
@@ -79,6 +80,11 @@ endif()
 
 target_include_directories(BETONFX PRIVATE Source)
 
+# Sources contain UTF-8 (Cyrillic labels)
+if(MSVC)
+    target_compile_options(BETONFX PRIVATE /utf-8)
+endif()
+
 target_compile_definitions(BETONFX
     PUBLIC
         JUCE_WEB_BROWSER=0
@@ -117,4 +123,19 @@ if(BETONFX_BUILD_TESTS)
         juce::juce_dsp
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+endif()
+
+# ---------------------------------------------------------------------------
+# Snapshot tool: renders the custom editor at 100/150/200 % into PNG files.
+# ---------------------------------------------------------------------------
+if(BETONFX_BUILD_SNAPSHOT)
+    juce_add_console_app(BETONFX_Snapshot PRODUCT_NAME "BETONFX_Snapshot")
+    target_sources(BETONFX_Snapshot PRIVATE tests/Snapshot.cpp ${BETONFX_SOURCES} ${BETONFX_GUI_SOURCES})
+    target_include_directories(BETONFX_Snapshot PRIVATE Source)
+    target_compile_definitions(BETONFX_Snapshot PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0
+        BETONFX_GENERIC_EDITOR=0 BETONFX_VERSION_STRING="${PROJECT_VERSION}")
+    target_link_libraries(BETONFX_Snapshot PRIVATE
+        BETONFX_Data juce::juce_audio_utils juce::juce_dsp
+        juce::juce_recommended_config_flags)
 endif()

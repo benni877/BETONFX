@@ -4,6 +4,7 @@
 // state round trips and real-time safety (no heap allocation in processBlock).
 
 #include "PluginProcessor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "dsp/Scale.h"
 #include "dsp/PitchDetector.h"
 #include <atomic>
@@ -397,11 +398,68 @@ void testStateAndPresets()
     check (inKey, "randomize: all pitches are in the selected scale");
     check (changed, "randomize at 100 %: pattern changed");
 }
+/** Renders audible demos: a simple A-minor lead melody through several factory presets. */
+void renderDemos (const juce::File& dir)
+{
+    dir.createDirectory();
+    const double sr = 48000.0, bpm = 120.0;
+    const int bars = 8;
+    const size_t eighth = (size_t) (60.0 / bpm * sr / 2.0);
+    const int notes[] = { 69, 72, 76, 74, 72, 71, 69, 67,   69, 76, 74, 72, 71, 72, 74, 76 };
+
+    std::vector<float> melody (eighth * 16 * (size_t) bars / 2);
+    double phase = 0.0, lp = 0.0;
+    for (size_t i = 0; i < melody.size(); ++i)
+    {
+        const size_t n = (i / eighth) % 16;
+        const size_t pos = i % eighth;
+        const double f = 440.0 * std::pow (2.0, (notes[n] - 69) / 12.0);
+        phase += f / sr;
+        phase -= std::floor (phase);
+        const double saw = 2.0 * phase - 1.0;
+        const double env = std::min (1.0, (double) pos / 200.0) * std::exp (-(double) pos / (sr * 0.35))
+                         * std::min (1.0, (double) (eighth - pos) / 300.0);
+        lp += (saw - lp) * 0.18;
+        melody[i] = (float) (lp * env * 0.35);
+    }
+
+    struct Demo { int program; const char* file; };
+    const Demo demos[] = { { 0, "00_dry_init" }, { 1, "01_slab_shuffle" }, { 2, "02_crane_ratchet" },
+                           { 3, "03_stairway" }, { 4, "04_half_factory" }, { 5, "05_tape_stop" },
+                           { 6, "06_grain_concrete" }, { 7, "07_launch_pad" }, { 8, "08_signal_minor_detect" },
+                           { 10, "10_steel_stutter" }, { 13, "13_phrygian_yard" } };
+
+    for (const auto& d : demos)
+    {
+        Rig rig (sr, 512);
+        rig.proc->selectFactoryPreset (d.program);
+        if (d.program == 0)
+            rig.set (pid::dryWet, 0.0f);
+        auto L = melody, R = melody;
+        rig.run (L, R);
+
+        juce::AudioBuffer<float> out (2, (int) L.size());
+        std::copy (L.begin(), L.end(), out.getWritePointer (0));
+        std::copy (R.begin(), R.end(), out.getWritePointer (1));
+        const auto file = dir.getChildFile (juce::String (d.file) + ".wav");
+        file.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (new juce::FileOutputStream (file), sr, 2, 24, {}, 0));
+        if (writer != nullptr)
+            writer->writeFromAudioSampleBuffer (out, 0, out.getNumSamples());
+        std::printf ("rendered %s  (%s)\n", file.getFullPathName().toRawUTF8(), rig.proc->presets.getCurrentName().toRawUTF8());
+    }
+}
 } // namespace
 
-int main()
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 2 && juce::String (argv[1]) == "--render")
+    {
+        renderDemos (juce::File (juce::String (argv[2])));
+        return 0;
+    }
     testScales();
     testLatencyAndIdentity();
     testSlicing();

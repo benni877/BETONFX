@@ -1,0 +1,101 @@
+name: Build BETONFX
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            pluginval_zip: pluginval_Windows.zip
+            pluginval_bin: ./pluginval.exe
+          - name: macOS
+            os: macos-14
+            pluginval_zip: pluginval_macOS.zip
+            pluginval_bin: ./pluginval.app/Contents/MacOS/pluginval
+          - name: Linux
+            os: ubuntu-24.04
+            pluginval_zip: pluginval_Linux.zip
+            pluginval_bin: ./pluginval
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+            libfreetype-dev libfontconfig1-dev libxcomposite-dev libxext-dev libgl1-mesa-dev xvfb ninja-build
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (macOS, universal binary)
+        if: runner.os == 'macOS'
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: DSP tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" == "Windows" ]; then
+            ./build/BETONFX_Tests_artefacts/Release/BETONFX_Tests.exe
+          else
+            ./build/BETONFX_Tests_artefacts/Release/BETONFX_Tests
+          fi
+
+      - name: Ad-hoc code signing (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --deep -s - build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
+          codesign --force --deep -s - build/BETONFX_artefacts/Release/AU/BETONFX.component
+
+      - name: pluginval (strictness 10)
+        shell: bash
+        run: |
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval_zip }}
+          unzip -q pluginval.zip
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            xvfb-run -a ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
+          else
+            ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
+          fi
+
+      - name: auval (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/BETONFX_artefacts/Release/AU/BETONFX.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -a | grep -i Btfx || true
+          auval -strict -v aufx Btn1 Btfx
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R build/BETONFX_artefacts/Release/VST3/BETONFX.vst3 dist/
+          if [ "$RUNNER_OS" == "macOS" ]; then cp -R build/BETONFX_artefacts/Release/AU/BETONFX.component dist/; fi
+          cp README.md dist/
+          cp Resources/Fonts/OFL-*.txt dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BETONFX-${{ matrix.name }}
+          path: dist

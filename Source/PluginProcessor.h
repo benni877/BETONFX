@@ -49,6 +49,7 @@ public:
     //==============================================================================
     juce::RangedAudioParameter* param (int index) const noexcept { return params[(size_t) index]; }
     void setParamValue (int index, float realValue);   // message thread, with host notification
+    void selectFactoryPreset (int index);               // always loads (GUI)
 
     /** Rolls new slices / reverses / repeats / pitches (message thread). */
     void randomize();

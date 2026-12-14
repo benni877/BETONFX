@@ -326,9 +326,19 @@ int BetonProcessor::getNumPrograms() { return presets.numFactory(); }
 int BetonProcessor::getCurrentProgram() { return currentProgram; }
 void BetonProcessor::setCurrentProgram (int index)
 {
+    // Hosts may re-send the current program after restoring a project:
+    // only an actual change loads a factory preset (keeps the user's edits).
+    if (index < 0 || index >= presets.numFactory() || index == currentProgram)
+        return;
+    selectFactoryPreset (index);
+}
+
+void BetonProcessor::selectFactoryPreset (int index)
+{
     if (index < 0 || index >= presets.numFactory()) return;
     currentProgram = index;
     presets.loadFactory (index);
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
 const juce::String BetonProcessor::getProgramName (int index) { return presets.factoryName (index); }
 
@@ -339,6 +349,7 @@ void BetonProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.appendChild (macros.toValueTree(), nullptr);
     state.setProperty ("uiScale", uiScalePercent.load(), nullptr);
     state.setProperty ("presetName", presets.getCurrentName(), nullptr);
+    state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("version", BETONFX_VERSION_STRING, nullptr);
 
     if (auto xml = state.createXml())
@@ -355,6 +366,7 @@ void BetonProcessor::setStateInformation (const void* data, int sizeInBytes)
     macros.fromValueTree (tree.getChildWithName (MacroManager::treeType));
     uiScalePercent.store (juce::jlimit (100, 200, (int) tree.getProperty ("uiScale", 100)));
     presets.setCurrentName (tree.getProperty ("presetName", "Init").toString());
+    currentProgram = juce::jlimit (0, presets.numFactory() - 1, (int) tree.getProperty ("program", 0));
     tree.removeChild (tree.getChildWithName (MacroManager::treeType), nullptr);
     apvts.replaceState (tree);
 

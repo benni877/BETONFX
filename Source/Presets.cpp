@@ -1,5 +1,6 @@
 #include "Presets.h"
 #include "PluginProcessor.h"
+#include <tuple>
 
 namespace beton
 {
@@ -45,9 +46,9 @@ namespace
         {
             std::vector<Factory> v;
 
-            { Factory f; f.name = "Init / ИСХОДНЫЙ"; defaultMacros (f); v.push_back (f); }
+            { Factory f; f.name = juce::String::fromUTF8 ("Init / ИСХОДНЫЙ"); defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Slab Shuffle / ПЛИТА";
+            { Factory f; f.name = juce::String::fromUTF8 ("Slab Shuffle / ПЛИТА");
               f.set (pid::pitKey, A).set (pid::pitScale, Minor)
                .slices ({ 1, 3, 2, 4, 9, 11, 6, 8, 5, 7, 10, 12, 13, 2, 15, 14 })
                .pitches ({ 0, 0, 3, 0, 7, 0, -2, 0, 0, 5, 0, 3, 12, 0, 7, 0 })
@@ -55,41 +56,41 @@ namespace
                .set (pid::revMix, 12.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Crane Ratchet / КРАН";
+            { Factory f; f.name = juce::String::fromUTF8 ("Crane Ratchet / КРАН");
               f.reps ({ 0, 0, 0, rep2, 0, 0, 0, rep2, 0, 0, rep2, 0, 0, rep2, 0, rep4 })
                .slices ({ 1, 2, 3, 3, 5, 6, 7, 7, 9, 10, 11, 12, 13, 13, 15, 16 })
                .pitches ({ 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 12, 12 })
                .set (pid::dlyMix, 18.0f).set (pid::dlyTime, d16).set (pid::dlyFb, 30.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Stairway / ЛЕСТНИЦА";
+            { Factory f; f.name = juce::String::fromUTF8 ("Stairway / ЛЕСТНИЦА");
               f.set (pid::slcSteps, steps8).set (pid::pitKey, C).set (pid::pitScale, Major)
                .slices ({ 1, 1, 2, 2, 3, 3, 4, 4 })
                .pitches ({ 0, 2, 4, 5, 7, 9, 11, 12 })
                .set (pid::revMix, 22.0f).set (pid::revSize, 60.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Half Factory / ПОЛТЕМПА";
+            { Factory f; f.name = juce::String::fromUTF8 ("Half Factory / ПОЛТЕМПА");
               f.set (pid::timHalf, 1.0f).set (pid::timLock, 0.0f)
                .set (pid::revMix, 30.0f).set (pid::revSize, 70.0f).set (pid::revDecay, 4.0f)
                .set (pid::grnMix, 15.0f).set (pid::grnSize, 140.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Tape Stop Bar / ОСТАНОВКА";
+            { Factory f; f.name = juce::String::fromUTF8 ("Tape Stop Bar / ОСТАНОВКА");
               f.set (pid::slcSteps, steps8)
                .revs ({ 0, 0, 0, 0, 1, 1, 0, 0 })
                .step (7, pid::fStop, 1.0f)
                .set (pid::timStopDur, 380.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Grain Concrete / ЗЕРНОБЕТОН";
+            { Factory f; f.name = juce::String::fromUTF8 ("Grain Concrete / ЗЕРНОБЕТОН");
               f.set (pid::grnMix, 60.0f).set (pid::grnSize, 120.0f).set (pid::grnDensity, 30.0f)
                .set (pid::grnPitJit, 7.0f).set (pid::grnQuant, 1.0f).set (pid::grnSpread, 90.0f)
                .set (pid::grnPosJit, 45.0f).set (pid::revMix, 25.0f)
                .set (pid::pitScale, PentaMinor);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Launch Pad / КОСМОДРОМ";
+            { Factory f; f.name = juce::String::fromUTF8 ("Launch Pad / КОСМОДРОМ");
               f.set (pid::timHalf, 1.0f).set (pid::timLock, 1.0f)
                .set (pid::revSize, 95.0f).set (pid::revDecay, 12.0f).set (pid::revMix, 45.0f).set (pid::revDamp, 25.0f)
                .set (pid::dlyTime, d4D).set (pid::dlyPP, 1.0f).set (pid::dlyFb, 55.0f).set (pid::dlyMix, 30.0f)
@@ -97,20 +98,20 @@ namespace
                .set (pid::pitScale, Major);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Signal Minor / СИГНАЛ";
+            { Factory f; f.name = juce::String::fromUTF8 ("Signal Minor / СИГНАЛ");
               f.set (pid::pitKey, A).set (pid::pitScale, Minor).set (pid::pitMode, 1.0f)
                .slices ({ 1, 5, 2, 6, 3, 7, 4, 8, 9, 13, 10, 14, 11, 15, 12, 16 })
                .pitches ({ 0, -5, 3, 0, 7, 0, -2, 5, 0, 3, 7, 10, 12, 7, 3, 0 })
                .set (pid::dlyMix, 15.0f).set (pid::dlyTime, d8D);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Metro Echo / МЕТРО";
+            { Factory f; f.name = juce::String::fromUTF8 ("Metro Echo / МЕТРО");
               f.revs ({ 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1 })
                .set (pid::dlyTime, d8D).set (pid::dlyPP, 1.0f).set (pid::dlyFb, 60.0f).set (pid::dlyMix, 35.0f)
                .set (pid::revMix, 15.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Steel Stutter / СТАЛЕПРОКАТ";
+            { Factory f; f.name = juce::String::fromUTF8 ("Steel Stutter / СТАЛЕПРОКАТ");
               f.set (pid::slcSteps, steps32).set (pid::slcBars, bars2).set (pid::slcXfade, 1.0f);
               for (int s = 0; s < 32; ++s)
               {
@@ -121,14 +122,14 @@ namespace
               }
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Dorian Drift / ДРЕЙФ";
+            { Factory f; f.name = juce::String::fromUTF8 ("Dorian Drift / ДРЕЙФ");
               f.set (pid::pitKey, D).set (pid::pitScale, Dorian).set (pid::pitMode, 1.0f)
                .set (pid::timStretch, 1.5f).set (pid::timLock, 1.0f)
                .pitches ({ 0, 0, 2, 0, 5, 0, 3, 0, 7, 0, 5, 0, 10, 0, 7, 0 })
                .set (pid::revMix, 28.0f).set (pid::revDecay, 5.0f).set (pid::grnMix, 12.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Panel Reverse / ПАНЕЛЬ";
+            { Factory f; f.name = juce::String::fromUTF8 ("Panel Reverse / ПАНЕЛЬ");
               f.set (pid::slcBars, bars2).set (pid::slcSteps, steps8)
                .revs ({ 1, 1, 1, 1, 1, 1, 1, 1 })
                .slices ({ 8, 7, 6, 5, 4, 3, 2, 1 })
@@ -136,7 +137,7 @@ namespace
                .set (pid::revMix, 20.0f);
               defaultMacros (f); v.push_back (f); }
 
-            { Factory f; f.name = "Phrygian Yard / ДВОР";
+            { Factory f; f.name = juce::String::fromUTF8 ("Phrygian Yard / ДВОР");
               f.set (pid::pitKey, E).set (pid::pitScale, Phrygian).set (pid::slcBars, bars4)
                .slices ({ 1, 2, 9, 10, 5, 6, 13, 14, 3, 4, 11, 12, 7, 8, 15, 16 })
                .pitches ({ 0, 1, 0, -2, 0, 1, 3, 0, 0, 1, 0, -2, 5, 3, 1, 0 })
