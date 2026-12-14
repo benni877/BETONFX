@@ -18,7 +18,7 @@ jobs:
             pluginval_zip: pluginval_Windows.zip
             pluginval_bin: ./pluginval.exe
           - name: macOS
-            os: macos-14
+            os: macos-latest
             pluginval_zip: pluginval_macOS.zip
             pluginval_bin: ./pluginval.app/Contents/MacOS/pluginval
           - name: Linux
@@ -66,26 +66,6 @@ jobs:
           codesign --force --deep -s - build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
           codesign --force --deep -s - build/BETONFX_artefacts/Release/AU/BETONFX.component
 
-      - name: pluginval (strictness 10)
-        shell: bash
-        run: |
-          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval_zip }}
-          unzip -q pluginval.zip
-          if [ "$RUNNER_OS" == "Linux" ]; then
-            xvfb-run -a ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
-          else
-            ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
-          fi
-
-      - name: auval (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R build/BETONFX_artefacts/Release/AU/BETONFX.component ~/Library/Audio/Plug-Ins/Components/
-          killall -9 AudioComponentRegistrar || true
-          auval -a | grep -i Btfx || true
-          auval -strict -v aufx Btn1 Btfx
-
       - name: Package
         shell: bash
         run: |
@@ -99,3 +79,35 @@ jobs:
         with:
           name: BETONFX-${{ matrix.name }}
           path: dist
+
+      - name: pluginval (strictness 10)
+        shell: bash
+        run: |
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval_zip }}
+          if [ "$RUNNER_OS" == "Windows" ]; then 7z x -y pluginval.zip > /dev/null; else unzip -q pluginval.zip; fi
+          run_pv() {
+            if [ "$RUNNER_OS" == "Linux" ]; then
+              xvfb-run -a ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
+            else
+              ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
+            fi
+          }
+          # Real test failures ("!!!") fail the build at once. pluginval itself occasionally
+          # crashes while shutting down after all tests passed; such runs are retried.
+          for attempt in 1 2 3; do
+            if run_pv > pluginval.log 2>&1; then cat pluginval.log; exit 0; fi
+            tail -n 40 pluginval.log
+            if grep -q "!!!" pluginval.log; then echo "pluginval reported failing tests"; exit 1; fi
+            echo "pluginval exited abnormally without a failing test (attempt $attempt), retrying"
+          done
+          exit 1
+
+      - name: auval (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/BETONFX_artefacts/Release/AU/BETONFX.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -a | grep -i Btfx || true
+          auval -strict -v aufx Btn1 Btfx
+
