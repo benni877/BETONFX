@@ -949,7 +949,8 @@ void BetonLookAndFeel::drawSwitchLever (Graphics& g, Rectangle<float> plate, flo
         auto topHalf = rocker.withHeight (rocker.getHeight() * 0.5f);
         auto botHalf = rocker.withTrimmedTop (rocker.getHeight() * 0.5f);
         const float t = lever;   // 1 = top pressed (on)
-        const Colour red = colours::signalRed, blk = Colour (0xff2b2a28);
+        // the red half is lit only when the switch is on
+        const Colour red = Colour (0xff3a1512).interpolatedWith (colours::signalRed.brighter (0.25f), t), blk = Colour (0xff2b2a28);
         ColourGradient tg (red.brighter (0.3f - 0.4f * t), topHalf.getX(), topHalf.getY(), red.darker (0.3f + 0.4f * t), topHalf.getX(), topHalf.getBottom(), false);
         g.setGradientFill (tg);
         g.fillRect (topHalf);
