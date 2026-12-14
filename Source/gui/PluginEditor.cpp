@@ -238,7 +238,7 @@ MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
                                                     { &spacePanel, PresetGenerator::mSpace } };
     for (auto [panel, module] : plates)
     {
-        panel->onPlateClick = [this, panel = panel, module = module] { showModulePresetMenu (proc, module, *panel); };
+        panel->onPlateClick = [this, panel = panel, module = module] { openModulePresets (*panel, module); };
         panel->setTooltip ("Click the nameplate for this module's presets.");
     }
 
@@ -279,11 +279,26 @@ void MainView::timerCallback()
 
 void MainView::openGeneratorPanel()
 {
+    if (calloutGuard.shouldIgnoreClick (ownerGenerator))
+        return;   // the click that closed it - don't open it again
     auto panel = std::make_unique<GeneratorPanel> (proc, [safe = SafePointer<MainView> (this)]
     {
         if (safe != nullptr) safe->grid->startSweep();
     });
+    panel->onClosed = calloutGuard.closedCallback();
+    calloutGuard.opened (ownerGenerator);
     CallOutBox::launchAsynchronously (std::move (panel), generatorMenuButton.getBounds(), this);
+}
+
+void MainView::openModulePresets (ModulePanel& panel, int module)
+{
+    if (calloutGuard.shouldIgnoreClick (module))
+        return;
+    auto content = std::make_unique<ModulePresetPanel> (proc, module);
+    content->onClosed = calloutGuard.closedCallback();
+    calloutGuard.opened (module);
+    const auto plate = panel.getBounds().withHeight (ModulePanel::plateHeight + 8);
+    CallOutBox::launchAsynchronously (std::move (content), plate, this);
 }
 
 void MainView::changeListenerCallback (ChangeBroadcaster*)

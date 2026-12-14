@@ -173,6 +173,19 @@ int renderGenerator (const juce::File& dir)
         panel.paintEntireComponent (g, true);
     }
     write (img, "generator_panel.png");
+    {
+        beton::gui::ModulePresetPanel mp (*proc, beton::PresetGenerator::mSpace);
+        mp.setLookAndFeel (&lf);
+        juce::Image im2 (juce::Image::RGB, (int) (mp.getWidth() * 1.5f), (int) (mp.getHeight() * 1.5f), true);
+        {
+            juce::Graphics g2 (im2);
+            g2.addTransform (juce::AffineTransform::scale (1.5f));
+            g2.fillAll (juce::Colour (0xff2b2a27));
+            mp.paintEntireComponent (g2, true);
+        }
+        write (im2, "module_presets.png");
+        mp.setLookAndFeel (nullptr);
+    }
     panel.setLookAndFeel (nullptr);
     std::printf ("recipe: %s\n", proc->generator.getRecipeText().toRawUTF8());
     return 0;

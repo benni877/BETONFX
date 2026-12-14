@@ -74,6 +74,9 @@ private:
     juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "SAVE" }, deleteButton { "DELETE" };
     juce::TextButton generateButton { "GENERATE" }, generatorMenuButton { "..." };
     void openGeneratorPanel();
+    void openModulePresets (ModulePanel& panel, int module);
+    CalloutGuard calloutGuard;
+    enum { ownerGenerator = 100 };
     juce::TextButton scaleKeys[3];
     VUMeter vuIn, vuOut;
     Knob dryWet, outGain;

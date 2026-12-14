@@ -54,7 +54,7 @@ namespace
 
     juce::Image makeConcrete (int w, int h, float res, const ConcreteStyle& st)
     {
-        juce::Image img (juce::Image::RGB, w, h, false);
+        juce::Image img (juce::Image::ARGB, w, h, false);   // ARGB on every platform (macOS has no 3-byte RGB images)
         {
             juce::Image::BitmapData bd (img, juce::Image::BitmapData::writeOnly);
             const float boardH = st.boardHeight * res;
@@ -108,7 +108,12 @@ namespace
                     const auto r = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * st.tr + 2.0f));
                     const auto g = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * st.tg));
                     const auto bl = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * st.tb));
-                    reinterpret_cast<juce::PixelRGB*> (line + x * bd.pixelStride)->setARGB (255, r, g, bl);
+                    // the native image may be ARGB (macOS stores "RGB" images with 4 bytes per pixel)
+                    auto* px = line + x * bd.pixelStride;
+                    if (bd.pixelFormat == juce::Image::ARGB)
+                        reinterpret_cast<juce::PixelARGB*> (px)->setARGB (255, r, g, bl);
+                    else
+                        reinterpret_cast<juce::PixelRGB*> (px)->setARGB (255, r, g, bl);
                 }
             }
         }

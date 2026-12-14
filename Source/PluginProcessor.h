@@ -125,6 +125,7 @@ private:
     int64_t pendingStart = 0;
 
     bool lastRndTrigger = false;
+    bool transportStopped = false;   // host reports a stopped transport: pass-through
     int currentProgram = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BetonProcessor)
