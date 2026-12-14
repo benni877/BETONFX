@@ -9,7 +9,7 @@ Optik: Beton, Brutalismus und Industrie-Ästhetik. Die Wand aus Schalbeton hat S
 **Standard-Look:**
 - glatter heller Sichtbeton
 - Chicken-Head-Drehknöpfe
-- Kippschalter mit rotem Schutzrahmen
+- Wippschalter (rot, I/O)
 - beleuchtete Step-Tasten
 - runde Lampenlinsen
 - schwarz emaillierte Typenschilder
