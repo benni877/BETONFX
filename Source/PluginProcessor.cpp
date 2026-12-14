@@ -1,0 +1,388 @@
+#include "PluginProcessor.h"
+#include "Randomizer.h"
+#include "dsp/Scale.h"
+
+#if ! BETONFX_GENERIC_EDITOR
+ #include "gui/PluginEditor.h"
+#endif
+
+namespace beton
+{
+BetonProcessor::BetonProcessor()
+    : AudioProcessor (BusesProperties()
+                        .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "BETONFX", createParameterLayout()),
+      presets (*this)
+{
+    for (int i = 0; i < pid::numParams; ++i)
+    {
+        params[(size_t) i] = apvts.getParameter (pid::id (i));
+        jassert (params[(size_t) i] != nullptr);
+    }
+
+    presets.loadFactory (0);
+    startTimerHz (25);
+}
+
+BetonProcessor::~BetonProcessor()
+{
+    stopTimer();
+}
+
+//==============================================================================
+bool BetonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto in = layouts.getMainInputChannelSet();
+    const auto out = layouts.getMainOutputChannelSet();
+    if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
+        return false;
+    return in == out;
+}
+
+void BetonProcessor::prepareToPlay (double sr, int /*samplesPerBlock*/)
+{
+    sampleRate = sr;
+
+    engine.prepare (sr);
+    shifter.prepare (sr);
+    detector.prepare (sr);
+    granular.prepare (sr);
+    delay.prepare (sr);
+    reverb.prepare (sr);
+
+    latency = shifter.getLatency();
+    setLatencySamples (latency);
+
+    dryRing.prepare (latency + chunkSize + 16);
+    dryT = 0;
+
+    scratchL.assign (chunkSize, 0.0f);
+    scratchR.assign (chunkSize, 0.0f);
+    dryL.assign (chunkSize, 0.0f);
+    dryR.assign (chunkSize, 0.0f);
+    detectBuf.assign ((size_t) detector.rawSamplesNeeded(), 0.0f);
+
+    updateSnapshot();
+    wetSmooth.setTime (sr, 0.02);
+    gainSmooth.setTime (sr, 0.02);
+    wetSmooth.snap (snap.b (pid::masterBypass) ? 0.0f : snap.f (pid::dryWet) * 0.01f);
+    gainSmooth.snap (snap.b (pid::masterBypass) ? 1.0f : juce::Decibels::decibelsToGain (snap.f (pid::outGain)));
+
+    haveLastEvent = false;
+    lastScheduledSemis = 0.0f;
+    internalPpq = 0.0;
+}
+
+//==============================================================================
+void BetonProcessor::updateSnapshot() noexcept
+{
+    for (int i = 0; i < pid::numParams; ++i)
+        normScratch[(size_t) i] = params[(size_t) i]->getValue();
+
+    const float macroValues[4] = { normScratch[pid::macro1], normScratch[pid::macro2],
+                                   normScratch[pid::macro3], normScratch[pid::macro4] };
+    macros.apply (normScratch.data(), macroValues);
+
+    for (int i = 0; i < pid::numParams; ++i)
+        snap.v[(size_t) i] = params[(size_t) i]->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, normScratch[(size_t) i]));
+}
+
+float BetonProcessor::stepSemitones (int step, float detectedNote, double speed) const noexcept
+{
+    float semis = 0.0f;
+    if (snap.b (pid::pitOn))
+    {
+        const int offset = snap.n (pid::step (step, pid::fPitch));
+        const int scale = snap.n (pid::pitScale);
+        const int key = snap.n (pid::pitKey);
+
+        if (snap.n (pid::pitMode) == 1 && detectedNote > 0.0f)
+        {
+            const int target = dsp::Scale::snapNote (detectedNote + (float) offset, key, scale);
+            semis = (float) target - detectedNote;
+        }
+        else
+        {
+            semis = (float) dsp::Scale::snapInterval (offset, scale);
+        }
+    }
+
+    if (snap.b (pid::timOn) && snap.b (pid::timLock) && speed > 0.0)
+        semis += (float) (-12.0 * std::log2 (speed));
+
+    return semis;
+}
+
+float BetonProcessor::detectSource (const dsp::LoopEngine::StepEvent& e) noexcept
+{
+    const int needed = (int) detectBuf.size();
+    const int64_t newest = engine.sampleIndex();
+    auto start = (int64_t) std::floor (e.srcStart + std::min (e.srcExtent * 0.15, 0.03 * sampleRate));
+    if (start + needed > newest)
+        start = newest - needed;
+    engine.readMono (start, needed, detectBuf.data());
+    return detector.detect (detectBuf.data());
+}
+
+void BetonProcessor::processChunk (float* L, float* R, int n, double ppq, double bpm, double beatsPerBar) noexcept
+{
+    // ---- latency-compensated dry path
+    for (int i = 0; i < n; ++i)
+    {
+        dryRing.write (dryT, L[i], R[i]);
+        dryL[(size_t) i] = dryRing.rawL (dryT - latency);
+        dryR[(size_t) i] = dryRing.rawR (dryT - latency);
+        ++dryT;
+    }
+
+    // ---- MODULE 01 + 03: slicer & time
+    dsp::LoopEngine::Clock clock { bpm, ppq, beatsPerBar };
+    const int numEvents = engine.process (L, R, scratchL.data(), scratchR.data(), n, clock, engineSettings, events.data());
+
+    // ---- MODULE 02: pitch per step, aligned with the step boundaries
+    const bool detectMode = snap.b (pid::pitOn) && snap.n (pid::pitMode) == 1;
+    for (int k = 0; k < numEvents; ++k)
+    {
+        const auto& e = events[(size_t) k];
+        lastEvent = e;
+        haveLastEvent = true;
+        lastDetected = detectMode ? detectSource (e) : -1.0f;
+        lastScheduledSemis = stepSemitones (e.step, lastDetected, e.speed);
+        shifter.schedule (e.time, lastScheduledSemis);
+    }
+    if (numEvents == 0 && haveLastEvent)
+    {
+        // a pitch setting changed in the middle of a step: apply it right away
+        const float s = stepSemitones (lastEvent.step, lastDetected, lastEvent.speed);
+        if (std::abs (s - lastScheduledSemis) > 1.0e-3f)
+        {
+            lastScheduledSemis = s;
+            shifter.schedule (engine.sampleIndex() - n, s);
+        }
+    }
+    shifter.process (scratchL.data(), scratchR.data(), n);
+
+    // ---- MODULE 04: granular
+    {
+        dsp::Granular::Params gp;
+        gp.sizeMs = snap.f (pid::grnSize);
+        gp.density = snap.f (pid::grnDensity);
+        gp.posJitter = snap.f (pid::grnPosJit) * 0.01f;
+        gp.pitchJitter = snap.f (pid::grnPitJit);
+        gp.spread = snap.f (pid::grnSpread) * 0.01f;
+        gp.mix = snap.b (pid::grnOn) ? snap.f (pid::grnMix) * 0.01f : 0.0f;
+        gp.quantize = snap.b (pid::grnQuant);
+        gp.scale = snap.n (pid::pitScale);
+        granular.process (scratchL.data(), scratchR.data(), n, gp);
+    }
+
+    // ---- MODULE 05: space (delay -> reverb)
+    {
+        const bool on = snap.b (pid::spcOn);
+        dsp::SyncDelay::Params dp;
+        dp.beats = choices::delayBeats (snap.n (pid::dlyTime));
+        dp.bpm = bpm;
+        dp.feedback = snap.f (pid::dlyFb) * 0.01f;
+        dp.pingPong = snap.b (pid::dlyPP);
+        dp.mix = on ? snap.f (pid::dlyMix) * 0.01f : 0.0f;
+        delay.process (scratchL.data(), scratchR.data(), n, dp);
+
+        dsp::FdnReverb::Params rp;
+        rp.size = snap.f (pid::revSize) * 0.01f;
+        rp.decay = snap.f (pid::revDecay);
+        rp.damping = snap.f (pid::revDamp) * 0.01f;
+        rp.freeze = snap.b (pid::revFreeze);
+        rp.mix = on ? snap.f (pid::revMix) * 0.01f : 0.0f;
+        reverb.process (scratchL.data(), scratchR.data(), n, rp);
+    }
+
+    // ---- dry / wet, output gain, bypass
+    const bool bypass = snap.b (pid::masterBypass);
+    wetSmooth.target = bypass ? 0.0f : snap.f (pid::dryWet) * 0.01f;
+    gainSmooth.target = bypass ? 1.0f : juce::Decibels::decibelsToGain (snap.f (pid::outGain));
+    for (int i = 0; i < n; ++i)
+    {
+        const float w = wetSmooth.next();
+        const float g = gainSmooth.next();
+        L[i] = dsp::sanitize ((dryL[(size_t) i] * (1.0f - w) + scratchL[(size_t) i] * w) * g);
+        R[i] = dsp::sanitize ((dryR[(size_t) i] * (1.0f - w) + scratchR[(size_t) i] * w) * g);
+    }
+}
+
+void BetonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numIn = getTotalNumInputChannels();
+    const int numOut = getTotalNumOutputChannels();
+    const int n = buffer.getNumSamples();
+    for (int ch = numIn; ch < numOut; ++ch)
+        buffer.clear (ch, 0, n);
+    if (n == 0 || buffer.getNumChannels() == 0 || scratchL.empty())
+        return;
+
+    updateSnapshot();
+
+    // ---- host clock (free-running internal clock while the transport is stopped)
+    double bpm = 120.0, beatsPerBar = 4.0, ppq = internalPpq;
+    if (auto* ph = getPlayHead())
+    {
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm()) if (*b > 1.0) bpm = *b;
+            if (auto ts = pos->getTimeSignature())
+                if (ts->numerator > 0 && ts->denominator > 0)
+                    beatsPerBar = ts->numerator * 4.0 / ts->denominator;
+            if (pos->getIsPlaying())
+                if (auto q = pos->getPpqPosition())
+                    ppq = *q;
+        }
+    }
+    const double spb = 60.0 / bpm * sampleRate;
+    internalPpq = ppq + n / spb;
+
+    // ---- engine settings from the snapshot
+    auto& es = engineSettings;
+    es.slicerOn = snap.b (pid::slcOn);
+    es.timeOn = snap.b (pid::timOn);
+    es.bars = choices::barsValue (snap.n (pid::slcBars));
+    es.steps = choices::stepsValue (snap.n (pid::slcSteps));
+    es.xfadeMs = snap.f (pid::slcXfade);
+    es.halfTime = snap.b (pid::timHalf);
+    es.stretch = snap.f (pid::timStretch);
+    es.tapeButton = snap.b (pid::timStop);
+    es.tapeMs = snap.f (pid::timStopDur);
+    for (int s = 0; s < pid::maxSteps; ++s)
+    {
+        auto& st = es.step[(size_t) s];
+        st.slice = snap.n (pid::step (s, pid::fSlice));
+        st.reverse = snap.b (pid::step (s, pid::fRev));
+        st.repeat = choices::repeatValue (snap.n (pid::step (s, pid::fRep)));
+        st.mute = snap.b (pid::step (s, pid::fMute));
+        st.stop = snap.b (pid::step (s, pid::fStop));
+    }
+    activeSteps.store (es.steps, std::memory_order_relaxed);
+
+    float* chL = buffer.getWritePointer (0);
+    float* chR = numOut > 1 && buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+
+    // ---- input meter
+    {
+        const float rl = buffer.getRMSLevel (0, 0, n);
+        const float rr = chR != nullptr ? buffer.getRMSLevel (1, 0, n) : rl;
+        inputLevel[0].store (rl); inputLevel[1].store (rr);
+    }
+
+    float monoR[chunkSize];
+    for (int done = 0; done < n;)
+    {
+        const int m = std::min (chunkSize, n - done);
+        float* l = chL + done;
+        float* r = chR != nullptr ? chR + done : monoR;
+        if (chR == nullptr)
+            std::copy (l, l + m, monoR);
+
+        processChunk (l, r, m, ppq + done / spb, bpm, beatsPerBar);
+
+        if (chR == nullptr)
+            for (int i = 0; i < m; ++i) l[i] = 0.5f * (l[i] + monoR[i]);
+        done += m;
+    }
+
+    // ---- output meter
+    {
+        const float rl = buffer.getRMSLevel (0, 0, n);
+        const float rr = chR != nullptr ? buffer.getRMSLevel (1, 0, n) : rl;
+        outputLevel[0].store (rl); outputLevel[1].store (rr);
+    }
+}
+
+//==============================================================================
+void BetonProcessor::timerCallback()
+{
+    const bool trig = params[(size_t) pid::rndTrigger]->getValue() > 0.5f;
+    if (trig && ! lastRndTrigger)
+        randomize();
+    lastRndTrigger = trig;
+}
+
+void BetonProcessor::setParamValue (int index, float realValue)
+{
+    auto* p = params[(size_t) index];
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->convertTo0to1 (realValue));
+    p->endChangeGesture();
+}
+
+void BetonProcessor::randomize()
+{
+    const auto seed = (uint64_t) juce::Time::getHighResolutionTicks() ^ (uint64_t) juce::Random::getSystemRandom().nextInt64();
+    Randomizer::apply (*this, params[(size_t) pid::rndAmount]->convertFrom0to1 (params[(size_t) pid::rndAmount]->getValue()) * 0.01f, seed);
+}
+
+//==============================================================================
+int BetonProcessor::getNumPrograms() { return presets.numFactory(); }
+int BetonProcessor::getCurrentProgram() { return currentProgram; }
+void BetonProcessor::setCurrentProgram (int index)
+{
+    if (index < 0 || index >= presets.numFactory()) return;
+    currentProgram = index;
+    presets.loadFactory (index);
+}
+const juce::String BetonProcessor::getProgramName (int index) { return presets.factoryName (index); }
+
+void BetonProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    state.removeChild (state.getChildWithName (MacroManager::treeType), nullptr);
+    state.appendChild (macros.toValueTree(), nullptr);
+    state.setProperty ("uiScale", uiScalePercent.load(), nullptr);
+    state.setProperty ("presetName", presets.getCurrentName(), nullptr);
+    state.setProperty ("version", BETONFX_VERSION_STRING, nullptr);
+
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void BetonProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+        return;
+
+    auto tree = juce::ValueTree::fromXml (*xml);
+    macros.fromValueTree (tree.getChildWithName (MacroManager::treeType));
+    uiScalePercent.store (juce::jlimit (100, 200, (int) tree.getProperty ("uiScale", 100)));
+    presets.setCurrentName (tree.getProperty ("presetName", "Init").toString());
+    tree.removeChild (tree.getChildWithName (MacroManager::treeType), nullptr);
+    apvts.replaceState (tree);
+
+    // APVTS skips discrete parameters whose rounded value did not change, which
+    // leaves e.g. a bool at a normalised 0.87. Set every parameter explicitly.
+    for (int i = 0; i < pid::numParams; ++i)
+    {
+        auto child = tree.getChildWithProperty ("id", pid::id (i));
+        if (! child.isValid())
+            continue;
+        auto* p = params[(size_t) i];
+        const float norm = p->convertTo0to1 ((float) child.getProperty ("value"));
+        if (std::abs (p->getValue() - norm) > 1.0e-7f)
+            p->setValueNotifyingHost (norm);
+    }
+}
+
+juce::AudioProcessorEditor* BetonProcessor::createEditor()
+{
+   #if BETONFX_GENERIC_EDITOR
+    return new juce::GenericAudioProcessorEditor (*this);
+   #else
+    return new BetonEditor (*this);
+   #endif
+}
+} // namespace beton
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new beton::BetonProcessor();
+}

@@ -1,0 +1,94 @@
+#pragma once
+
+#include "Common.h"
+#include <array>
+
+namespace beton::dsp
+{
+/**
+    Small YIN pitch detector used by the "Detect" snap mode: the source slice of a
+    step is analysed, so (detected note + step offset) can be snapped to the key.
+    Works on a decimated signal (~24 kHz) to keep the cost per step low.
+    Fixed-size buffers: no allocation.
+*/
+class PitchDetector
+{
+public:
+    static constexpr int analysisSize = 1024;   // decimated samples
+    static constexpr int maxTau = 512;          // -> lowest pitch ~ 47 Hz at 24 kHz
+
+    void prepare (double sampleRate)
+    {
+        sr = sampleRate;
+        decim = std::max (1, (int) std::lround (sampleRate / 24000.0));
+    }
+
+    /** Number of raw input samples that detect() wants. */
+    int rawSamplesNeeded() const noexcept { return (analysisSize + maxTau) * decim; }
+
+    /** Returns a fractional MIDI note, or -1 if the signal is unvoiced / too quiet. */
+    float detect (const float* raw) noexcept
+    {
+        const int total = analysisSize + maxTau;
+        double energy = 0.0;
+        for (int i = 0; i < total; ++i)
+        {
+            float acc = 0.0f;
+            for (int k = 0; k < decim; ++k)
+                acc += raw[i * decim + k];
+            x[(size_t) i] = acc / (float) decim;
+            energy += (double) x[(size_t) i] * x[(size_t) i];
+        }
+        if (energy / total < 1.0e-7)
+            return -1.0f;
+
+        const double rate = sr / decim;
+        const int minTau = std::max (2, (int) (rate / 1500.0));
+
+        // Difference function + cumulative mean normalisation
+        d[0] = 1.0f;
+        double running = 0.0;
+        for (int tau = 1; tau < maxTau; ++tau)
+        {
+            double sum = 0.0;
+            for (int j = 0; j < analysisSize; ++j)
+            {
+                const float diff = x[(size_t) j] - x[(size_t) (j + tau)];
+                sum += (double) diff * diff;
+            }
+            running += sum;
+            d[(size_t) tau] = running > 0.0 ? (float) (sum * tau / running) : 1.0f;
+        }
+
+        int best = -1;
+        for (int tau = minTau; tau < maxTau - 1; ++tau)
+        {
+            if (d[(size_t) tau] < 0.15f)
+            {
+                while (tau + 1 < maxTau - 1 && d[(size_t) tau + 1] < d[(size_t) tau])
+                    ++tau;
+                best = tau;
+                break;
+            }
+        }
+        if (best < 0)
+            return -1.0f;
+
+        // Parabolic interpolation
+        const float a = d[(size_t) best - 1], b = d[(size_t) best], c = d[(size_t) best + 1];
+        const float denom = a - 2.0f * b + c;
+        const float shift = std::abs (denom) > 1.0e-9f ? 0.5f * (a - c) / denom : 0.0f;
+        const double period = best + std::clamp (shift, -1.0f, 1.0f);
+        const double freq = rate / period;
+        if (freq < 40.0 || freq > 2000.0)
+            return -1.0f;
+        return (float) (69.0 + 12.0 * std::log2 (freq / 440.0));
+    }
+
+private:
+    double sr = 44100.0;
+    int decim = 2;
+    std::array<float, analysisSize + maxTau> x {};
+    std::array<float, maxTau> d {};
+};
+} // namespace beton::dsp

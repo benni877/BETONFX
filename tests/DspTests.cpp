@@ -1,0 +1,414 @@
+// Offline test runner for BETONFX.
+// Feeds synthetic signals through the real processor with a simulated host
+// playhead and checks timing, latency, slicing, pitch, scale snapping, presets,
+// state round trips and real-time safety (no heap allocation in processBlock).
+
+#include "PluginProcessor.h"
+#include "dsp/Scale.h"
+#include "dsp/PitchDetector.h"
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <new>
+
+//==============================================================================
+// Allocation tracking: every operator new while 'trackAllocations' is set counts.
+static std::atomic<bool> trackAllocations { false };
+static std::atomic<int>  allocationCount { 0 };
+
+void* operator new (std::size_t size)
+{
+    if (trackAllocations.load (std::memory_order_relaxed))
+        allocationCount.fetch_add (1);
+    if (void* p = std::malloc (size == 0 ? 1 : size))
+        return p;
+    throw std::bad_alloc();
+}
+void* operator new[] (std::size_t size) { return operator new (size); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete[] (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+
+//==============================================================================
+namespace
+{
+using namespace beton;
+
+int failures = 0, checks = 0;
+
+void check (bool ok, const char* what, double value = 0.0)
+{
+    ++checks;
+    if (! ok) ++failures;
+    std::printf ("  [%s] %s", ok ? " OK " : "FAIL", what);
+    if (std::abs (value) > 0.0) std::printf ("  (%.6g)", value);
+    std::printf ("\n");
+}
+
+struct TestPlayHead : juce::AudioPlayHead
+{
+    double bpm = 120.0, ppq = 0.0;
+    bool playing = true;
+    int num = 4, den = 4;
+
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (bpm);
+        info.setPpqPosition (ppq);
+        info.setIsPlaying (playing);
+        info.setTimeSignature (TimeSignature { num, den });
+        return info;
+    }
+};
+
+struct Rig
+{
+    std::unique_ptr<BetonProcessor> proc;
+    TestPlayHead head;
+    double sr = 48000.0;
+    int block = 512;
+
+    explicit Rig (double sampleRate = 48000.0, int blockSize = 512) : sr (sampleRate), block (blockSize)
+    {
+        proc = std::make_unique<BetonProcessor>();
+        proc->setPlayConfigDetails (2, 2, sr, block);
+        proc->setPlayHead (&head);
+        proc->prepareToPlay (sr, block);
+    }
+
+    void set (int index, float real) { proc->setParamValue (index, real); }
+
+    /** Runs a whole signal through the plugin in host-sized blocks. */
+    void run (std::vector<float>& L, std::vector<float>& R, int blockSize = -1, bool countAllocs = false)
+    {
+        const int bs = blockSize > 0 ? blockSize : block;
+        juce::AudioBuffer<float> buf (2, bs);
+        juce::MidiBuffer midi;
+        for (size_t pos = 0; pos < L.size(); pos += (size_t) bs)
+        {
+            const int n = (int) std::min ((size_t) bs, L.size() - pos);
+            buf.setSize (2, n, false, false, true);
+            std::copy (L.begin() + (long) pos, L.begin() + (long) pos + n, buf.getWritePointer (0));
+            std::copy (R.begin() + (long) pos, R.begin() + (long) pos + n, buf.getWritePointer (1));
+            if (countAllocs) trackAllocations = true;
+            proc->processBlock (buf, midi);
+            trackAllocations = false;
+            std::copy (buf.getReadPointer (0), buf.getReadPointer (0) + n, L.begin() + (long) pos);
+            std::copy (buf.getReadPointer (1), buf.getReadPointer (1) + n, R.begin() + (long) pos);
+            head.ppq += n / (60.0 / head.bpm * sr);
+        }
+    }
+
+    /** Sets the plain "transparent" configuration: identity slicer, no effects. */
+    void neutral()
+    {
+        proc->presets.loadFactory (0);
+        set (pid::grnMix, 0.0f); set (pid::revMix, 0.0f); set (pid::dlyMix, 0.0f);
+    }
+};
+
+std::vector<float> sawRamp (size_t n, int period)
+{
+    std::vector<float> v (n);
+    for (size_t i = 0; i < n; ++i) v[i] = (float) ((int) (i % (size_t) period)) / (float) period - 0.5f;
+    return v;
+}
+
+std::vector<float> sine (size_t n, double freq, double sr, float amp = 0.5f)
+{
+    std::vector<float> v (n);
+    for (size_t i = 0; i < n; ++i) v[i] = amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * freq * (double) i / sr);
+    return v;
+}
+
+float detectAt (const std::vector<float>& x, size_t start, double sr)
+{
+    dsp::PitchDetector d;
+    d.prepare (sr);
+    std::vector<float> buf ((size_t) d.rawSamplesNeeded());
+    std::copy (x.begin() + (long) start, x.begin() + (long) start + (long) buf.size(), buf.begin());
+    return d.detect (buf.data());
+}
+
+bool allFinite (const std::vector<float>& v, float limit = 8.0f)
+{
+    for (auto x : v) if (! std::isfinite (x) || std::abs (x) > limit) return false;
+    return true;
+}
+
+//==============================================================================
+void testScales()
+{
+    std::printf ("Scale quantisation\n");
+    using dsp::Scale;
+    check (Scale::snapInterval (1, 1) == 0,  "minor: +1 snaps to 0");
+    check (Scale::snapInterval (6, 0) == 5,  "major: +6 snaps to +5 (towards zero)");
+    check (Scale::snapInterval (-1, 0) == -1, "major: -1 (leading tone) stays");
+    check (Scale::snapInterval (4, 1) == 3,  "minor: +4 snaps to +3");
+    check (Scale::snapInterval (13, 6) == 12, "penta minor: +13 snaps to +12");
+    check (Scale::snapInterval (7, 7) == 7,  "chromatic: unchanged");
+    check (Scale::snapNote (61.2f, 0, 0) == 60 || Scale::snapNote (61.2f, 0, 0) == 62, "C major: C#4 snaps to C or D");
+    check (Scale::snapNote (69.4f, 9, 1) == 69, "A minor: A4+0.4 snaps to A4");
+}
+
+void testLatencyAndIdentity()
+{
+    std::printf ("Latency + transparent pass-through\n");
+    Rig rig;
+    rig.neutral();
+    const int lat = rig.proc->getLatencySamples();
+    check (lat == 2400, "latency reported to host = 50 ms @ 48 kHz", lat);
+
+    auto L = sawRamp (96000 * 3, 7919), R = sawRamp (96000 * 3, 6007);
+    const auto inL = L, inR = R;
+    rig.run (L, R);
+
+    double maxErr = 0.0;
+    size_t where = 0;
+    for (size_t i = 96000; i < L.size(); ++i)
+    {
+        const double e = std::max (std::abs (L[i] - inL[i - (size_t) lat]), std::abs (R[i] - inR[i - (size_t) lat]));
+        if (e > maxErr) { maxErr = e; where = i; }
+    }
+    if (maxErr >= 1.0e-3)
+        std::printf ("    max error at sample %d (%d into the step)\n", (int) where, (int) ((where - (size_t) lat) % 6000));
+    check (maxErr < 1.0e-3, "identity pattern == input delayed by latency", maxErr);
+}
+
+void testSlicing()
+{
+    std::printf ("Slicer: slice selection, reverse, repeat, mute\n");
+    Rig rig;  // 120 BPM, 48 kHz -> 1 bar = 96000 samples, 16 steps -> 6000 samples per step
+    rig.neutral();
+    const int lat = rig.proc->getLatencySamples();
+    const size_t stepLen = 6000, loopLen = 96000;
+
+    rig.set (pid::step (0, pid::fSlice), 4.0f);   // step 1 plays slice 4 (taken from the previous bar)
+    rig.set (pid::step (5, pid::fRev), 1.0f);     // step 6 reversed (from the previous bar)
+    rig.set (pid::step (8, pid::fRep), 2.0f);     // step 9 ratchet 4x
+    rig.set (pid::step (10, pid::fMute), 1.0f);   // step 11 muted
+
+    // the input is a slow ramp so every output value identifies its source position
+    std::vector<float> L (loopLen * 4), R;
+    for (size_t i = 0; i < L.size(); ++i) L[i] = (float) i / (float) L.size();
+    R = L;
+    const auto in = L;
+    rig.run (L, R);
+
+    auto outAt = [&] (size_t t) { return L[t + (size_t) lat]; };
+    const size_t bar = 2 * loopLen;   // inspect the third bar
+
+    {
+        const size_t t = bar + 0 * stepLen + 1000;
+        const float expected = in[bar - loopLen + 3 * stepLen + 1000];
+        check (std::abs (outAt (t) - expected) < 1.0e-4f, "step 1 -> slice 4 of the previous bar");
+    }
+    {
+        const size_t t = bar + 5 * stepLen + 1000;
+        const float expected = in[bar - loopLen + 5 * stepLen + (stepLen - 1000)];
+        check (std::abs (outAt (t) - expected) < 2.0e-4f, "step 6 reversed");
+    }
+    {
+        const size_t sub = stepLen / 4;
+        const size_t t = bar + 8 * stepLen + 2 * sub + 300;
+        const float expected = in[bar + 8 * stepLen + 300];
+        check (std::abs (outAt (t) - expected) < 1.0e-4f, "step 9 ratchet 4x repeats the first quarter");
+    }
+    {
+        float peak = 0.0f;
+        for (size_t t = bar + 10 * stepLen + 400; t < bar + 11 * stepLen - 50; ++t)
+            peak = std::max (peak, std::abs (outAt (t)));
+        check (peak < 1.0e-4f, "step 11 muted", peak);
+    }
+    {
+        // crossfades: largest sample-to-sample jump in a bar must stay small
+        // (the ramp itself rises by ~2.6e-6 per sample)
+        float maxJump = 0.0f;
+        for (size_t t = bar + 10; t < bar + loopLen; ++t)
+            maxJump = std::max (maxJump, std::abs (outAt (t) - outAt (t - 1)));
+        check (maxJump < 0.02f, "slice boundaries are crossfaded (no hard jumps)", maxJump);
+    }
+}
+
+void testPitch()
+{
+    std::printf ("Pitch module: granular shifting + scale snapping\n");
+    Rig rig;
+    rig.neutral();
+    rig.set (pid::pitScale, 7.0f);  // chromatic
+    for (int s = 0; s < 16; ++s) rig.set (pid::step (s, pid::fPitch), 7.0f);
+
+    auto L = sine (96000 * 2, 220.0, rig.sr), R = L;
+    rig.run (L, R);
+    const float note = detectAt (L, 96000 + 20000, rig.sr);
+    check (std::abs (note - 64.0f) < 0.3f, "A3 (MIDI 57) + 7 semitones -> E4 (MIDI 64)", note);
+
+    // snapping: +1 semitone in A minor (interval mode) snaps to 0
+    rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 1.0f);
+    for (int s = 0; s < 16; ++s) rig.set (pid::step (s, pid::fPitch), 1.0f);
+    L = sine (96000 * 2, 220.0, rig.sr); R = L;
+    rig.run (L, R);
+    const float note2 = detectAt (L, 96000 + 20000, rig.sr);
+    check (std::abs (note2 - 57.0f) < 0.3f, "interval mode: +1 in A minor snaps to unison", note2);
+
+    // detect mode: input slightly out of tune A (+30 cents), offset +2 -> B (MIDI 59) exactly
+    rig.set (pid::pitMode, 1.0f);
+    for (int s = 0; s < 16; ++s) rig.set (pid::step (s, pid::fPitch), 2.0f);
+    L = sine (96000 * 2, 220.0 * std::pow (2.0, 0.3 / 12.0), rig.sr); R = L;
+    rig.run (L, R);
+    const float note3 = detectAt (L, 96000 + 30000, rig.sr);
+    check (std::abs (note3 - 59.0f) < 0.15f, "detect mode: detuned A + 2 -> exactly B in A minor", note3);
+}
+
+void testTime()
+{
+    std::printf ("Time module: half-time, stretch lock, tape stop\n");
+    {
+        Rig rig;
+        rig.neutral();
+        rig.set (pid::timHalf, 1.0f);
+        auto L = sine (96000 * 3, 440.0, rig.sr), R = L;
+        rig.run (L, R);
+        const float note = detectAt (L, 96000 * 2 + 10000, rig.sr);
+        check (std::abs (note - 57.0f) < 0.3f, "half-time (tape style) drops one octave", note);
+    }
+    {
+        Rig rig;
+        rig.neutral();
+        rig.set (pid::timHalf, 1.0f);
+        rig.set (pid::timLock, 1.0f);
+        auto L = sine (96000 * 3, 440.0, rig.sr), R = L;
+        rig.run (L, R);
+        const float note = detectAt (L, 96000 * 2 + 10000, rig.sr);
+        check (std::abs (note - 69.0f) < 0.3f, "half-time + pitch lock keeps the pitch", note);
+    }
+    {
+        Rig rig;
+        rig.neutral();
+        rig.set (pid::timStopDur, 200.0f);
+        auto L = sine (96000, 440.0, rig.sr), R = L;
+        rig.run (L, R);
+        rig.set (pid::timStop, 1.0f);
+        L = sine (48000, 440.0, rig.sr); R = L;
+        rig.run (L, R);
+        float peak = 0.0f;
+        for (size_t i = 24000; i < L.size(); ++i) peak = std::max (peak, std::abs (L[i]));
+        check (peak < 1.0e-3f, "tape stop button: silent after the stop duration", peak);
+        rig.set (pid::timStop, 0.0f);
+        L = sine (96000, 440.0, rig.sr); R = L;
+        rig.run (L, R);
+        float peak2 = 0.0f;
+        for (size_t i = 48000; i < L.size(); ++i) peak2 = std::max (peak2, std::abs (L[i]));
+        check (peak2 > 0.4f, "audio resumes after releasing the button", peak2);
+    }
+}
+
+void testRealtimeSafety()
+{
+    std::printf ("Real-time safety + stability\n");
+    Rig rig;
+    juce::Random rnd (1234);
+
+    for (int round = 0; round < 6; ++round)
+    {
+        rig.proc->presets.loadFactory (round % rig.proc->presets.numFactory());
+        rig.set (pid::grnMix, 50.0f); rig.set (pid::revMix, 40.0f); rig.set (pid::dlyMix, 40.0f);
+        rig.set (pid::revFreeze, round == 3 ? 1.0f : 0.0f);
+        rig.set (pid::pitMode, (float) (round & 1));
+        rig.set (pid::grnPitJit, 12.0f);
+        rig.set (pid::timStretch, round % 2 ? 0.5f : 2.0f);
+        rig.set (pid::timHalf, round % 3 == 0 ? 1.0f : 0.0f);
+        rig.set (pid::slcSteps, (float) (round % 3));
+        rig.set (pid::slcBars, (float) ((round + 1) % 3));
+        rig.set (pid::step (3, pid::fStop), 1.0f);
+        rig.proc->macros.setSlot (0, 0, pid::step (2, pid::fPitch), 1.0f);
+        rig.set (pid::macro1, 0.7f);
+
+        std::vector<float> L (48000 * 2), R (48000 * 2);
+        for (size_t i = 0; i < L.size(); ++i) { L[i] = rnd.nextFloat() * 2 - 1; R[i] = std::sin ((float) i * 0.05f) * 0.8f; }
+
+        allocationCount = 0;
+        const int bs = 1 + rnd.nextInt (2047);   // odd block sizes, bigger than the internal chunk
+        rig.run (L, R, bs, true);
+        char msg[160];
+        std::snprintf (msg, sizeof (msg), "round %d (block %d): no heap allocation inside processBlock", round, bs);
+        check (allocationCount.load() == 0, msg, allocationCount.load());
+        std::snprintf (msg, sizeof (msg), "round %d: output finite and bounded", round);
+        check (allFinite (L) && allFinite (R), msg);
+    }
+
+    // tempo / transport jumps, stopped transport (internal clock)
+    rig.head.playing = false;
+    std::vector<float> L (48000), R (48000, 0.1f);
+    for (auto& x : L) x = rnd.nextFloat() - 0.5f;
+    rig.run (L, R, 256, true);
+    check (allocationCount.load() == 0 && allFinite (L), "stopped transport: free-running clock, no allocation");
+    rig.head.playing = true; rig.head.ppq = 1000.37; rig.head.bpm = 173.0;
+    rig.run (L, R, 333, true);
+    check (allocationCount.load() == 0 && allFinite (L), "transport jump + tempo change");
+}
+
+void testStateAndPresets()
+{
+    std::printf ("State + presets + randomize\n");
+    Rig rig;
+    check (rig.proc->presets.numFactory() >= 10, "at least 10 factory presets", rig.proc->presets.numFactory());
+
+    rig.proc->presets.loadFactory (8);
+    rig.proc->macros.setSlot (2, 3, pid::revDecay, -0.4f);
+    rig.set (pid::step (31, pid::fPitch), -7.0f);
+    juce::MemoryBlock state;
+    rig.proc->getStateInformation (state);
+
+    Rig other;
+    other.proc->setStateInformation (state.getData(), (int) state.getSize());
+    bool same = true;
+    for (int i = 0; i < pid::numParams; ++i)
+        if (std::abs (rig.proc->param (i)->getValue() - other.proc->param (i)->getValue()) > 1.0e-6f)
+            same = false;
+    check (same, "all parameters survive a state round trip");
+    check (other.proc->macros.getTarget (2, 3) == pid::revDecay
+           && std::abs (other.proc->macros.getDepth (2, 3) + 0.4f) < 1.0e-6f, "macro assignments survive a state round trip");
+
+    // user preset file round trip
+    const auto name = juce::String ("zz_test_preset_") + juce::String (juce::Random::getSystemRandom().nextInt (100000));
+    check (rig.proc->presets.saveUser (name), "user preset saved");
+    auto file = rig.proc->presets.userFolder().getChildFile (name + PresetManager::fileExtension);
+    other.proc->presets.loadFactory (0);
+    check (other.proc->presets.loadUser (file), "user preset loaded");
+    check (std::abs (other.proc->param (pid::step (31, pid::fPitch))->getValue()
+                     - rig.proc->param (pid::step (31, pid::fPitch))->getValue()) < 1.0e-6f, "user preset restores values");
+    rig.proc->presets.deleteUser (file);
+
+    // randomize stays in key
+    rig.set (pid::pitScale, 6.0f); // minor pentatonic
+    rig.set (pid::rndAmount, 100.0f);
+    rig.proc->randomize();
+    bool inKey = true, changed = false;
+    for (int s = 0; s < 32; ++s)
+    {
+        const int semis = (int) std::lround (rig.proc->param (pid::step (s, pid::fPitch))->convertFrom0to1 (
+                                                 rig.proc->param (pid::step (s, pid::fPitch))->getValue()));
+        if (! dsp::Scale::contains (6, semis)) inKey = false;
+        if (semis != 0) changed = true;
+    }
+    check (inKey, "randomize: all pitches are in the selected scale");
+    check (changed, "randomize at 100 %: pattern changed");
+}
+} // namespace
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    testScales();
+    testLatencyAndIdentity();
+    testSlicing();
+    testPitch();
+    testTime();
+    testRealtimeSafety();
+    testStateAndPresets();
+    std::printf ("\n%d checks, %d failures\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}
