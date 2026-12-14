@@ -4,6 +4,7 @@
 #include "Parameters.h"
 #include "Macros.h"
 #include "Presets.h"
+#include "PresetGenerator.h"
 #include "dsp/LoopEngine.h"
 #include "dsp/PitchShifter.h"
 #include "dsp/PitchDetector.h"
@@ -57,6 +58,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     MacroManager macros;
     PresetManager presets;
+    PresetGenerator generator;
 
     // ---- values for the GUI (written by the audio thread)
     std::atomic<float> inputLevel[2]  { 0.0f, 0.0f };   // RMS, linear

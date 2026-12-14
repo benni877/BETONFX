@@ -63,7 +63,8 @@ set(BETONFX_SOURCES
     Source/Parameters.cpp
     Source/Macros.cpp
     Source/Presets.cpp
-    Source/Randomizer.cpp)
+    Source/Randomizer.cpp
+    Source/PresetGenerator.cpp)
 
 set(BETONFX_GUI_SOURCES
     Source/gui/BetonLookAndFeel.cpp
@@ -71,6 +72,7 @@ set(BETONFX_GUI_SOURCES
     Source/gui/Widgets.cpp
     Source/gui/StepGrid.cpp
     Source/gui/MacroPanel.cpp
+    Source/gui/GeneratorPanel.cpp
     Source/gui/PluginEditor.cpp)
 
 target_sources(BETONFX PRIVATE ${BETONFX_SOURCES})

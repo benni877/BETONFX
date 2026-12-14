@@ -131,6 +131,13 @@ MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
     addAndMakeVisible (presetBox);
     for (auto* b : { &prevButton, &nextButton, &saveButton, &deleteButton })
         addAndMakeVisible (*b);
+    generateButton.getProperties().set ("style", "red");
+    generateButton.setTooltip ("Builds a new preset from module building blocks (settings: the key on the right).");
+    generateButton.onClick = [this] { proc.generator.generate(); grid->startSweep(); };
+    generatorMenuButton.setTooltip ("Preset generator: character, wildness, locks, history");
+    generatorMenuButton.onClick = [this] { openGeneratorPanel(); };
+    addAndMakeVisible (generateButton);
+    addAndMakeVisible (generatorMenuButton);
     prevButton.onClick = [this] { presetBox.step (-1); };
     nextButton.onClick = [this] { presetBox.step (1); };
     saveButton.onClick = [this] { savePreset(); };
@@ -225,6 +232,16 @@ MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
                           (Component*) dlyFb.get(), (Component*) dlyMix.get(), (Component*) dlyPP.get() })
         spacePanel.addAndMakeVisible (c);
 
+    // module presets: click a nameplate
+    const std::pair<ModulePanel*, int> plates[] = { { &slicerPanel, PresetGenerator::mSlicer }, { &pitchPanel, PresetGenerator::mPitch },
+                                                    { &timePanel, PresetGenerator::mTime }, { &grainPanel, PresetGenerator::mGrain },
+                                                    { &spacePanel, PresetGenerator::mSpace } };
+    for (auto [panel, module] : plates)
+    {
+        panel->onPlateClick = [this, panel = panel, module = module] { showModulePresetMenu (proc, module, *panel); };
+        panel->setTooltip ("Click the nameplate for this module's presets.");
+    }
+
     // MODULE 06
     macros = std::make_unique<MacroPanel> (p);
     macroPanel.addAndMakeVisible (*macros);
@@ -258,6 +275,15 @@ void MainView::timerCallback()
     lastTick = now;
     for (auto* a : animated)
         a->animate (dt);
+}
+
+void MainView::openGeneratorPanel()
+{
+    auto panel = std::make_unique<GeneratorPanel> (proc, [safe = SafePointer<MainView> (this)]
+    {
+        if (safe != nullptr) safe->grid->startSweep();
+    });
+    CallOutBox::launchAsynchronously (std::move (panel), generatorMenuButton.getBounds(), this);
 }
 
 void MainView::changeListenerCallback (ChangeBroadcaster*)
@@ -318,12 +344,14 @@ void MainView::resized()
 {
     // ---- header
     presetBox.setBounds (356, 42, 420, 32);
-    prevButton.setBounds (356, 82, 34, 28);
-    nextButton.setBounds (394, 82, 34, 28);
-    saveButton.setBounds (436, 82, 96, 28);
-    deleteButton.setBounds (536, 82, 104, 28);
+    prevButton.setBounds (356, 82, 32, 28);
+    nextButton.setBounds (390, 82, 32, 28);
+    generateButton.setBounds (428, 80, 132, 32);
+    generatorMenuButton.setBounds (562, 82, 30, 28);
+    saveButton.setBounds (600, 82, 82, 28);
+    deleteButton.setBounds (686, 82, 90, 28);
     for (int i = 0; i < 3; ++i)
-        scaleKeys[i].setBounds (652 + i * 42, 82, 40, 28);
+        scaleKeys[i].setBounds (668 + i * 36, 14, 34, 22);
     vuIn.setBounds (786, 14, 152, 116);
     vuOut.setBounds (946, 14, 152, 116);
     dryWet.setBounds (1104, 16, 80, 112);
@@ -473,7 +501,7 @@ void MainView::paint (Graphics& g)
                          Justification::bottomLeft, true, 0.35f);
     g.setFont (lf->grotesk (9.5f));
     g.setColour (colours::black.withAlpha (0.6f));
-    g.drawText ("UI SIZE", Rectangle<int> (652, 112, 124, 14), Justification::centredLeft);
+    g.drawText ("UI SIZE", Rectangle<int> (600, 14, 62, 22), Justification::centredRight);
 
     // ochre / black hazard stripe along the bottom edge
     auto stripe = Rectangle<float> (16.0f, (float) H - 10.0f, (float) W - 32.0f, 5.0f);

@@ -21,6 +21,7 @@ public:
     juce::String factoryProgramName (int index) const;       // "Category - Name" (host program list)
     static juce::StringArray categories();
     void loadFactory (int index);
+    void applyDefaultMacros();   // ATMOSPHERE / STRETCH / ECHO / CHAOS
 
     juce::File userFolder() const;
     juce::Array<juce::File> userPresets() const;

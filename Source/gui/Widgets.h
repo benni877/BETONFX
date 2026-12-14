@@ -187,12 +187,17 @@ private:
 };
 
 /** A heavy concrete block set into the wall, with nameplate and screws. */
-class ModulePanel : public juce::Component
+class ModulePanel : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     ModulePanel (const juce::String& number, const juce::String& title);
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+    /** Called when the nameplate is clicked (module presets). */
+    std::function<void()> onPlateClick;
 
     /** Optional module ON switch shown in the top-right corner. */
     void setBypassSwitch (std::unique_ptr<Switch> s);
@@ -209,5 +214,6 @@ private:
     juce::String number, title;
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> captions;
     std::unique_ptr<Switch> onSwitch;
+    juce::Rectangle<float> plateArea;
 };
 } // namespace beton::gui

@@ -132,9 +132,57 @@ int renderVariants (const juce::File& dir)
     return 0;
 }
 
+/** Renders the editor after a few generated presets, plus the generator panel. */
+int renderGenerator (const juce::File& dir)
+{
+    dir.createDirectory();
+    auto proc = std::make_unique<beton::BetonProcessor>();
+    proc->setPlayConfigDetails (2, 2, 48000.0, 512);
+    proc->prepareToPlay (48000.0, 512);
+    proc->uiScalePercent = 150;
+    proc->generator.settings.character = beton::PresetGenerator::cRhythm;
+    proc->generator.settings.wildness = 0.6f;
+    proc->generator.settings.locks[beton::PresetGenerator::mSpace] = true;
+    for (int i = 0; i < 3; ++i) proc->generator.generate();
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (proc->createEditor());
+    editor->setVisible (true);
+    if (auto* be = dynamic_cast<beton::BetonEditor*> (editor.get()))
+        be->advanceAnimations (0.8f);
+    juce::PNGImageFormat png;
+    auto write = [&] (const juce::Image& img, const juce::String& name)
+    {
+        auto file = dir.getChildFile (name);
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        png.writeImageToStream (img, out);
+        std::printf ("wrote %s\n", file.getFullPathName().toRawUTF8());
+    };
+    write (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f), "generator_editor.png");
+
+    // the call-out panel on its dark background, at 150 %
+    beton::gui::BetonLookAndFeel lf;
+    for (int e = 0; e < beton::gui::BetonLookAndFeel::numStyleElements; ++e) lf.setStyle (e, proc->uiStyle[(size_t) e]);
+    beton::gui::GeneratorPanel panel (*proc, nullptr);
+    panel.setLookAndFeel (&lf);
+    juce::Image img (juce::Image::RGB, (int) (panel.getWidth() * 1.5f), (int) (panel.getHeight() * 1.5f), true);
+    {
+        juce::Graphics g (img);
+        g.addTransform (juce::AffineTransform::scale (1.5f));
+        g.fillAll (juce::Colour (0xff2b2a27));
+        panel.paintEntireComponent (g, true);
+    }
+    write (img, "generator_panel.png");
+    panel.setLookAndFeel (nullptr);
+    std::printf ("recipe: %s\n", proc->generator.getRecipeText().toRawUTF8());
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 2 && juce::String (argv[1]) == "--generator")
+        return renderGenerator (juce::File (juce::String (argv[2])));
     if (argc > 2 && juce::String (argv[1]) == "--variants")
         return renderVariants (juce::File (juce::String (argv[2])));
     if (argc > 2 && juce::String (argv[1]) == "--anim")

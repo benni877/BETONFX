@@ -630,6 +630,17 @@ void ModulePanel::resized()
         onSwitch->setBounds (getWidth() - 74, 8, 54, plateHeight - 4);
 }
 
+void ModulePanel::mouseMove (const MouseEvent& e)
+{
+    setMouseCursor (onPlateClick && plateArea.contains (e.position) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+}
+
+void ModulePanel::mouseUp (const MouseEvent& e)
+{
+    if (onPlateClick && plateArea.contains (e.position) && ! e.mouseWasDraggedSinceMouseDown())
+        onPlateClick();
+}
+
 Rectangle<int> ModulePanel::getContentArea() const
 {
     return getLocalBounds().reduced (17, 0).withTrimmedTop (plateHeight + 14).withTrimmedBottom (10);
@@ -682,7 +693,19 @@ void ModulePanel::paint (Graphics& g)
     const float maxW = block.getWidth() - (onSwitch != nullptr ? 90.0f : 34.0f);
     auto plate = Rectangle<float> (block.getX() + 10.0f, block.getY() + 9.0f,
                                    jmin (maxW, jmax (150.0f, textW)), (float) plateHeight - 10.0f);
+    plateArea = plate;
     lf->drawNameplate (g, plate, number, title);
+    if (onPlateClick)
+    {
+        // small engraved arrow: the plate opens the module presets
+        Path tri;
+        const float cx = plate.getRight() - 14.0f, cy = plate.getBottom() - 11.0f;
+        tri.addTriangle (cx - 4.0f, cy - 2.0f, cx + 4.0f, cy - 2.0f, cx, cy + 3.0f);
+        g.setColour (Colours::white.withAlpha (0.5f));
+        g.fillPath (tri, AffineTransform::translation (0.0f, 0.8f));
+        g.setColour (Colour (0xff1b1a18).interpolatedWith (colours::paint, lf->getStyle (BetonLookAndFeel::stPlate) % 2 == 1 ? 1.0f : 0.0f));
+        g.fillPath (tri);
+    }
 
     // painted ochre band under the plate (industrial marking), worn
     auto band = Rectangle<float> (block.getX() + 10.0f, plate.getBottom() + 6.0f, block.getWidth() - 20.0f, 3.0f);

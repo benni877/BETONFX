@@ -76,6 +76,27 @@ Eingang ─┬─► [01 SLICER] ─► [02 PITCH] ─► [04 GRAIN] ─► [05 
 
 ---
 
+## Preset-Generator
+
+**GENERATE** in der Preset-Zeile baut ein neues Preset aus **Bausteinen**: 18 Unter-Presets pro Modul für SLICER, PITCH, TIME, GRAIN und SPACE, insgesamt 90. Es wird nicht jeder Parameter einzeln gewürfelt.
+- **Charakter:** Shuffle, Melodic, Rhythm, Tape & Time, Texture, Space oder Surprise. Er bestimmt das Fokus-Modul, das einen starken Baustein bekommt. 1–2 Nebenmodule bekommen mittlere Bausteine, der Rest bleibt dezent.
+- **WILDNESS:** verschiebt die Stärke der Bausteine und das Gesamtbudget.
+- **Regeln:**
+  - kein Half-Time zusammen mit dichten Ratchets
+  - wildes Pitch nur mit ruhigem Slicer
+  - nicht doppelt tief
+  - Grain-, Hall- und Echo-Anteil zusammen höchstens 110 %
+  - Tape-Stops nie auf stummen Steps
+  - bei langem Hall begrenztes Echo-Feedback
+- **Variation:** ±12 % auf stetige Werte, leichte Musterverschiebungen. Tonart und Skala bleiben unangetastet.
+- **Panel „...“** neben GENERATE: Charakter, WILDNESS, **LOCK** pro Modul (gesperrte Module behalten ihre Einstellungen), **Verlauf** der letzten 16 Würfe und die „Rezeptur“ des aktuellen Presets.
+- **Modul-Presets von Hand:** Ein Klick auf das Typenschild eines Moduls (mit ▼) öffnet seine 18 Bausteine, sortiert nach Subtle, Medium und Strong.
+- Generierte Presets tragen einen Namen wie „Grey Silo 14 *“. Mit SAVE werden sie zum User-Preset.
+
+Das ausführliche Konzept mit allen Bausteinen steht in `docs/Preset-Generator-Konzept.md`.
+
+---
+
 ## Bauen
 
 Voraussetzungen: CMake ≥ 3.22 und ein C++17-Compiler (Visual Studio 2022, Xcode oder GCC/Clang). JUCE 8.0.4 wird automatisch geladen, oder du legst eine Kopie in `./JUCE` ab.
@@ -88,7 +109,7 @@ cmake --build build --config Release
 Die Ergebnisse liegen hier:
 - `build/BETONFX_artefacts/Release/VST3/BETONFX.vst3`
 - `build/BETONFX_artefacts/Release/AU/BETONFX.component` (nur macOS)
-- `build/BETONFX_Tests_artefacts/Release/BETONFX_Tests`: Offline-Tests (48 Checks). Mit `--render <ordner>` erzeugt das Programm Hörbeispiele.
+- `build/BETONFX_Tests_artefacts/Release/BETONFX_Tests`: Offline-Tests (61 Checks, inkl. 2000 generierter Presets). Mit `--render <ordner>` erzeugt das Programm Hörbeispiele.
 
 Optionen:
 - `-DBETONFX_GENERIC_EDITOR=ON` baut mit der Standard-GUI von JUCE.
@@ -122,7 +143,9 @@ Optionen:
    - GRAIN: **MIX** auf 20–40 %, dann SIZE, DENSITY, SCATTER und PITCH JIT drehen.
    - SPACE: Reverb- und Delay-**MIX** aufdrehen, **FREEZE** hält die Hallfahne, **PING-PONG** verteilt das Echo im Stereobild.
    - Jeder Modul-Schalter (ON/OFF, oben rechts) schaltet das Modul klickfrei ab.
-5. **RANDOMIZE, Makros, Presets:**
+5. **RANDOMIZE, GENERATE, Makros, Presets:**
+   - **GENERATE** drücken und mehrmals würfeln. Im Panel „...“ Charakter, WILDNESS und LOCKs einstellen. Mit **<** und **>** im Panel kommst du zu früheren Würfen zurück.
+   - Auf ein Typenschild klicken, z. B. SPACE, und einen Baustein wie „Dub Throw“ wählen.
    - **AMOUNT** auf ca. 30 %, dann **RANDOMIZE** drücken.
    - Unter einem Makro **ASSIGN** wählen, ein Ziel aussuchen und die Tiefe einstellen. Die ockerfarbenen Bögen an den Reglern zeigen die Modulation.
    - Mit **SAVE** speicherst du nach `Dokumente\BETONFX\Presets`.
@@ -139,7 +162,7 @@ Optionen:
 Source/
   PluginProcessor.*      Signalkette, Host-Clock, State, Programme
   Parameters.*           alle Parameter (IDs, Bereiche, Snapshot fürs Audio-Thread)
-  Macros.*  Presets.*  Randomizer.*
+  Macros.*  Presets.*  Randomizer.*  PresetGenerator.*  PatternLib.h
   dsp/                   LoopEngine (Slicer + Time), PitchShifter, PitchDetector, Scale, Granular, Space
   gui/                   LookAndFeel, prozedurale Betontextur, Widgets (Knöpfe, Schalter, Zählwerke,
                          VU, Tonband), Step-Matrix, Makros, Editor (60-fps-Animationstakt)

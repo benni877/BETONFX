@@ -13,7 +13,8 @@ BetonProcessor::BetonProcessor()
                         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "BETONFX", createParameterLayout()),
-      presets (*this)
+      presets (*this),
+      generator (*this)
 {
     for (int i = 0; i < pid::numParams; ++i)
     {
@@ -358,6 +359,8 @@ void BetonProcessor::getStateInformation (juce::MemoryBlock& destData)
     }
     state.setProperty ("presetName", presets.getCurrentName(), nullptr);
     state.setProperty ("program", currentProgram, nullptr);
+    state.removeChild (state.getChildWithName ("GENERATOR"), nullptr);
+    state.appendChild (generator.toValueTree(), nullptr);
     state.setProperty ("version", BETONFX_VERSION_STRING, nullptr);
 
     if (auto xml = state.createXml())
@@ -380,7 +383,9 @@ void BetonProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
     presets.setCurrentName (tree.getProperty ("presetName", "Init").toString());
     currentProgram = juce::jlimit (0, presets.numFactory() - 1, (int) tree.getProperty ("program", 0));
+    generator.fromValueTree (tree.getChildWithName ("GENERATOR"));
     tree.removeChild (tree.getChildWithName (MacroManager::treeType), nullptr);
+    tree.removeChild (tree.getChildWithName ("GENERATOR"), nullptr);
     apvts.replaceState (tree);
 
     // APVTS skips discrete parameters whose rounded value did not change, which

@@ -5,6 +5,7 @@
 #include "Widgets.h"
 #include "StepGrid.h"
 #include "MacroPanel.h"
+#include "GeneratorPanel.h"
 
 namespace beton
 {
@@ -71,6 +72,8 @@ private:
     // header
     PresetBox presetBox;
     juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "SAVE" }, deleteButton { "DELETE" };
+    juce::TextButton generateButton { "GENERATE" }, generatorMenuButton { "..." };
+    void openGeneratorPanel();
     juce::TextButton scaleKeys[3];
     VUMeter vuIn, vuOut;
     Knob dryWet, outGain;

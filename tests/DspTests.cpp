@@ -443,6 +443,126 @@ void testStateAndPresets()
     check (inKey, "randomize: all pitches are in the selected scale");
     check (changed, "randomize at 100 %: pattern changed");
 }
+
+void testGenerator()
+{
+    std::printf ("Preset generator\n");
+    Rig rig;
+    auto& gen = rig.proc->generator;
+    rig.set (pid::pitKey, 4.0f);
+    rig.set (pid::pitScale, 3.0f);
+
+    PresetGenerator::Values current {}, defaults {};
+    for (int i = 0; i < pid::numParams; ++i)
+    {
+        auto* p = rig.proc->param (i);
+        current[(size_t) i] = p->convertFrom0to1 (p->getValue());
+        defaults[(size_t) i] = p->convertFrom0to1 (p->getDefaultValue());
+    }
+
+    int built = 0, ruleBreaks = 0, keyChanged = 0, stopsOnMutes = 0, mixTooHigh = 0, overBudget = 0;
+    juce::StringArray sigs;
+    std::array<int, PresetGenerator::numModules * PresetGenerator::blocksPerModule> used {};
+    for (int ch = 0; ch < PresetGenerator::numCharacters; ++ch)
+        for (int wi = 0; wi <= 4; ++wi)
+            for (int k = 0; k < 58; ++k)
+            {
+                PresetGenerator::Settings st;
+                st.character = ch;
+                st.wildness = (float) wi / 4.0f;
+                auto r = gen.build (current, defaults, st, (uint64_t) (ch * 100000 + wi * 1000 + k + 1));
+                ++built;
+                const auto& v = r.values;
+                if (std::abs (v[(size_t) pid::pitKey] - 4.0f) > 0.01f || std::abs (v[(size_t) pid::pitScale] - 3.0f) > 0.01f) ++keyChanged;
+                if (v[(size_t) pid::grnMix] + v[(size_t) pid::revMix] + v[(size_t) pid::dlyMix] > 110.5f) ++mixTooHigh;
+                for (int s = 0; s < pid::maxSteps; ++s)
+                    if (v[(size_t) pid::step (s, pid::fStop)] > 0.5f && v[(size_t) pid::step (s, pid::fMute)] > 0.5f) ++stopsOnMutes;
+                int energy = 0;
+                for (int m = 0; m < PresetGenerator::numModules; ++m)
+                {
+                    energy += PresetGenerator::blockEnergy (m, r.blocks[(size_t) m]);
+                    used[(size_t) (m * PresetGenerator::blocksPerModule + r.blocks[(size_t) m])]++;
+                }
+                if (energy > 6 + juce::roundToInt (8.0f * st.wildness) + 2) ++overBudget;
+                const auto tPitch = PresetGenerator::blockTags (PresetGenerator::mPitch, r.blocks[1]);
+                const auto tSlicer = PresetGenerator::blockTags (PresetGenerator::mSlicer, r.blocks[0]);
+                const auto tTime = PresetGenerator::blockTags (PresetGenerator::mTime, r.blocks[2]);
+                if ((tTime & PresetGenerator::tHalf) && (tSlicer & PresetGenerator::tDense)) ++ruleBreaks;
+                if (PresetGenerator::blockEnergy (1, r.blocks[1]) >= 4 && PresetGenerator::blockEnergy (0, r.blocks[0]) > 2) ++ruleBreaks;
+                if ((tTime & PresetGenerator::tLow) && (tPitch & PresetGenerator::tLow)) ++ruleBreaks;
+                juce::String sig;
+                for (int i = 0; i < pid::numParams; ++i) sig << juce::String (v[(size_t) i], 2) << ",";
+                sigs.add (sig);
+            }
+    char msg[200];
+    std::snprintf (msg, sizeof (msg), "%d generated presets: key and scale never touched", built);
+    check (keyChanged == 0, msg, keyChanged);
+    check (ruleBreaks == 0, "compatibility rules hold (half-time vs dense, melody vs chaos, not twice as low)", ruleBreaks);
+    check (overBudget == 0, "energy budget respected", overBudget);
+    check (mixTooHigh == 0, "grain + reverb + delay mix stays <= 110 %", mixTooHigh);
+    check (stopsOnMutes == 0, "tape stops never sit on muted steps", stopsOnMutes);
+    const int total = sigs.size();
+    sigs.removeDuplicates (false);
+    check (sigs.size() >= total * 98 / 100, "generated presets are (almost) all different", sigs.size());
+    int unused = 0;
+    for (auto u : used) if (u == 0) ++unused;
+    check (unused == 0, "every one of the 90 building blocks gets used", unused);
+
+    // apply real results and listen to them
+    bool audible = true;
+    juce::String bad;
+    for (int k = 0; k < 120; ++k)
+    {
+        gen.settings.character = k % PresetGenerator::numCharacters;
+        gen.settings.wildness = (float) (k % 5) / 4.0f;
+        gen.generate();
+        auto L = sine (72000, 330.0, rig.sr, 0.3f), R = L;
+        rig.run (L, R);
+        double e = 0.0;
+        float peak = 0.0f;
+        for (size_t i = 24000; i < L.size(); ++i) { e += (double) L[i] * L[i]; peak = std::max (peak, std::abs (L[i])); }
+        const double rms = std::sqrt (e / 48000.0);
+        if (! allFinite (L, 4.0f) || ! allFinite (R, 4.0f) || rms < 0.01 || peak > 2.0f)
+        {
+            audible = false;
+            bad << rig.proc->presets.getCurrentName() << " [" << gen.getRecipeText() << "] rms " << rms << " peak " << peak << "\n";
+        }
+    }
+    if (! audible) std::printf ("    %s", bad.toRawUTF8());
+    check (audible, "120 applied generator presets: audible, finite, peak < +6 dB");
+
+    // locks keep a module untouched
+    gen.settings.locks[PresetGenerator::mSpace] = true;
+    rig.set (pid::revMix, 33.0f); rig.set (pid::dlyTime, 11.0f);
+    gen.generate();
+    const float rm = rig.proc->param (pid::revMix)->convertFrom0to1 (rig.proc->param (pid::revMix)->getValue());
+    const float dt = rig.proc->param (pid::dlyTime)->convertFrom0to1 (rig.proc->param (pid::dlyTime)->getValue());
+    check (std::abs (rm - 33.0f) < 0.2f && std::abs (dt - 11.0f) < 0.01f, "LOCK keeps a module's settings");
+    gen.settings.locks[PresetGenerator::mSpace] = false;
+
+    // history
+    check (gen.getHistorySize() == 16, "history keeps the last 16 results", gen.getHistorySize());
+    const auto name = rig.proc->presets.getCurrentName();
+    gen.goBack();
+    const auto prevName = rig.proc->presets.getCurrentName();
+    gen.goForward();
+    check (prevName != name && rig.proc->presets.getCurrentName() == name, "history back / forward restores presets");
+
+    // manual block choice
+    gen.applyBlock (PresetGenerator::mTime, 7);   // Half-Time
+    check (rig.proc->param (pid::timHalf)->getValue() > 0.5f, "module preset applied from the nameplate menu");
+
+    // state round trip of the generator settings
+    gen.settings.character = PresetGenerator::cTexture; gen.settings.wildness = 0.8f; gen.settings.locks[PresetGenerator::mPitch] = true;
+    juce::MemoryBlock state;
+    rig.proc->getStateInformation (state);
+    Rig other;
+    other.proc->setStateInformation (state.getData(), (int) state.getSize());
+    check (other.proc->generator.settings.character == PresetGenerator::cTexture
+           && std::abs (other.proc->generator.settings.wildness - 0.8f) < 1.0e-4f
+           && other.proc->generator.settings.locks[PresetGenerator::mPitch], "generator settings are saved with the project");
+}
+
 /** Renders audible demos: a simple A-minor lead melody through several factory presets. */
 void renderDemos (const juce::File& dir)
 {
@@ -475,6 +595,34 @@ void renderDemos (const juce::File& dir)
                            { 61, "tape_half_factory" }, { 62, "tape_tape_stop_bar" }, { 67, "tape_brake_test" },
                            { 81, "texture_grain_concrete" }, { 86, "texture_rust_bloom" },
                            { 101, "space_launch_pad" }, { 102, "space_metro_echo" }, { 114, "space_frozen_hall" } };
+
+    // generated presets: two per character, same seed sequence every time
+    {
+        Rig rig (sr, 512);
+        rig.proc->selectFactoryPreset (0);
+        rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 1.0f);   // the demo melody is in A minor
+        for (int ch = 0; ch < PresetGenerator::numCharacters - 1; ++ch)
+            for (int k = 0; k < 2; ++k)
+            {
+                rig.proc->generator.settings.character = ch;
+                rig.proc->generator.settings.wildness = k == 0 ? 0.35f : 0.75f;
+                rig.proc->generator.generate();
+                auto L = melody, R = melody;
+                rig.run (L, R);
+                juce::AudioBuffer<float> out (2, (int) L.size());
+                std::copy (L.begin(), L.end(), out.getWritePointer (0));
+                std::copy (R.begin(), R.end(), out.getWritePointer (1));
+                const auto name = juce::String ("gen_") + juce::String (PresetGenerator::characterName (ch)).replace (" & ", "_").toLowerCase()
+                                + "_" + rig.proc->presets.getCurrentName().upToFirstOccurrenceOf (" *", false, false).replaceCharacter (' ', '_');
+                const auto file = dir.getChildFile (name + ".wav");
+                file.deleteFile();
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (new juce::FileOutputStream (file), sr, 2, 24, {}, 0));
+                if (writer != nullptr)
+                    writer->writeFromAudioSampleBuffer (out, 0, out.getNumSamples());
+                std::printf ("rendered %s  [%s]\n", file.getFileName().toRawUTF8(), rig.proc->generator.getRecipeText().toRawUTF8());
+            }
+    }
 
     for (const auto& d : demos)
     {
@@ -514,6 +662,7 @@ int main (int argc, char** argv)
     testTime();
     testRealtimeSafety();
     testStateAndPresets();
+    testGenerator();
     std::printf ("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
