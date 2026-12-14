@@ -160,6 +160,17 @@ int renderGenerator (const juce::File& dir)
     };
     write (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f), "generator_editor.png");
 
+    // the module preset panel opened from the SPACE nameplate, in place
+    if (auto* mainView = editor->findChildWithID ("main"))
+    {
+        auto* content = new beton::gui::ModulePresetPanel (*proc, beton::PresetGenerator::mSpace);
+        juce::CallOutBox box (*content, juce::Rectangle<int> (686, 490, 370, 54), mainView);
+        if (auto* be = dynamic_cast<beton::BetonEditor*> (editor.get())) be->advanceAnimations (0.2f);
+        write (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f), "module_presets_open.png");
+        mainView->removeChildComponent (&box);
+        delete content;
+    }
+
     // the call-out panel on its dark background, at 150 %
     beton::gui::BetonLookAndFeel lf;
     for (int e = 0; e < beton::gui::BetonLookAndFeel::numStyleElements; ++e) lf.setStyle (e, proc->uiStyle[(size_t) e]);
@@ -211,6 +222,24 @@ int main (int argc, char** argv)
     if (argc > 3)   // turn macro 1 up to show modulation markers
         proc->setParamValue (beton::pid::macro1, juce::String (argv[3]).getFloatValue());
 
+    // play a short melody through the plugin so the screens, meters and reels have something to show
+    {
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+        const double notes[] = { 220.0, 261.6, 329.6, 293.7, 246.9, 196.0 };
+        for (int b = 0; b < 300; ++b)
+        {
+            const double f = notes[(b / 12) % 6];
+            for (int i = 0; i < 512; ++i)
+            {
+                phase += f / 48000.0;
+                const float v = 0.3f * (float) std::sin (phase * juce::MathConstants<double>::twoPi);
+                buf.setSample (0, i, v); buf.setSample (1, i, v);
+            }
+            proc->processBlock (buf, midi);
+        }
+    }
     // simulate some activity for the meters / lamps
     proc->inputLevel[0] = proc->inputLevel[1] = 0.09f;
     proc->outputLevel[0] = proc->outputLevel[1] = 0.12f;
@@ -222,10 +251,26 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> editor (proc->createEditor());
         std::printf ("editor created in %.0f ms\n", juce::Time::getMillisecondCounterHiRes() - t0);
         if (auto* be = dynamic_cast<beton::BetonEditor*> (editor.get()))
-            be->advanceAnimations (0.6f);
+        {
+            const auto t1 = juce::Time::getMillisecondCounterHiRes();
+            be->advanceAnimations (1.0f);
+            std::printf ("one frame of animation: %.1f ms\n", (juce::Time::getMillisecondCounterHiRes() - t1) / 30.0);
+        }
         editor->setVisible (true);
         auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         juce::PNGImageFormat png;
+        if (scale == 200)
+            if (auto* be = dynamic_cast<beton::BetonEditor*> (editor.get()))
+                for (int t = 1; t < 4; ++t)
+                {
+                    be->showMonitorTab (t);
+                    auto tabImg = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+                    auto tf = outDir.getChildFile ("tab_" + juce::String (t) + ".png");
+                    tf.deleteFile();
+                    juce::FileOutputStream tout (tf);
+                    juce::PNGImageFormat ().writeImageToStream (tabImg, tout);
+                    be->showMonitorTab (0);
+                }
         auto file = outDir.getChildFile ("betonfx_" + juce::String (scale) + ".png");
         file.deleteFile();
         juce::FileOutputStream out (file);

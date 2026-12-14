@@ -546,7 +546,7 @@ BetonEditor::BetonEditor (BetonProcessor& p)
     for (int e = 0; e < gui::BetonLookAndFeel::numStyleElements; ++e)
         lnf.setStyle (e, proc.uiStyle[(size_t) e].load());
     setLookAndFeel (&lnf);
-    view = std::make_unique<gui::MainView> (p, [this] (int s) { setUiScale (s); });
+    view = std::make_unique<gui::Console> (p, [this] (int s) { setUiScale (s); });
     addAndMakeVisible (*view);
     setResizable (false, false);
     setUiScale (proc.uiScalePercent.load());
@@ -565,11 +565,11 @@ void BetonEditor::setUiScale (int percent)
     const float s = (float) percent / 100.0f;
     view->setTransform (juce::AffineTransform::scale (s));
     view->updateScaleKeys();
-    setSize (juce::roundToInt (gui::Textures::baseWidth * s), juce::roundToInt (gui::Textures::baseHeight * s));
+    setSize (juce::roundToInt (gui::layout::width * s), juce::roundToInt (gui::layout::height * s));
 }
 
 void BetonEditor::resized()
 {
-    view->setBounds (0, 0, gui::Textures::baseWidth, gui::Textures::baseHeight);
+    view->setBounds (0, 0, (int) gui::layout::width, (int) gui::layout::height);
 }
 } // namespace beton

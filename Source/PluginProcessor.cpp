@@ -387,6 +387,9 @@ void BetonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const float rl = buffer.getRMSLevel (0, 0, n);
         const float rr = chR != nullptr ? buffer.getRMSLevel (1, 0, n) : rl;
         inputLevel[0].store (rl); inputLevel[1].store (rr);
+        int w = scopeWrite.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+            scopeIn[(size_t) ((w + i) % scopeSize)].store (chR != nullptr ? 0.5f * (chL[i] + chR[i]) : chL[i], std::memory_order_relaxed);
     }
 
     float monoR[chunkSize];
@@ -410,6 +413,10 @@ void BetonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const float rl = buffer.getRMSLevel (0, 0, n);
         const float rr = chR != nullptr ? buffer.getRMSLevel (1, 0, n) : rl;
         outputLevel[0].store (rl); outputLevel[1].store (rr);
+        const int w = scopeWrite.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+            scopeOut[(size_t) ((w + i) % scopeSize)].store (chR != nullptr ? 0.5f * (chL[i] + chR[i]) : chL[i], std::memory_order_relaxed);
+        scopeWrite.store ((w + n) % scopeSize, std::memory_order_relaxed);
     }
 }
 

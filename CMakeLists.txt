@@ -56,7 +56,45 @@ juce_add_binary_data(BETONFX_Data
     NAMESPACE BetonData
     SOURCES
         Resources/Fonts/RussoOne-Regular.ttf
-        Resources/Fonts/BlackOpsOne-Regular.ttf)
+        Resources/Fonts/BlackOpsOne-Regular.ttf
+        Resources/UI/Oswald-Bold.ttf
+        Resources/UI/Oswald-Medium.ttf
+        Resources/UI/Oswald-SemiBold.ttf
+        Resources/UI/VT323.ttf
+        Resources/UI/bg.jpg
+        Resources/UI/glassA_crt_main.png
+        Resources/UI/glassA_crt_scope.png
+        Resources/UI/glassA_vu_IN.png
+        Resources/UI/glassA_vu_OUT.png
+        Resources/UI/glassA_win_deck.png
+        Resources/UI/glassA_win_echo.png
+        Resources/UI/glassA_win_film.png
+        Resources/UI/glassA_win_grain.png
+        Resources/UI/glassA_win_radio.png
+        Resources/UI/glassM_crt_main.png
+        Resources/UI/glassM_crt_scope.png
+        Resources/UI/glassM_vu_IN.png
+        Resources/UI/glassM_vu_OUT.png
+        Resources/UI/glassM_win_deck.png
+        Resources/UI/glassM_win_echo.png
+        Resources/UI/glassM_win_film.png
+        Resources/UI/glassM_win_grain.png
+        Resources/UI/glassM_win_radio.png
+        Resources/UI/knob_big.png
+        Resources/UI/knob_small.png
+        Resources/UI/lit.jpg
+        Resources/UI/reel_empty.png
+        Resources/UI/reel_full.png
+        Resources/UI/stepkeys_16.png
+        Resources/UI/stepkeys_32.png
+        Resources/UI/stepkeys_8.png
+        Resources/UI/vuface_IN.png
+        Resources/UI/vuface_OUT.png
+        Resources/UI/winbase_deck.png
+        Resources/UI/winbase_echo.png
+        Resources/UI/winbase_film.png
+        Resources/UI/winbase_grain.png
+        Resources/UI/winbase_radio.png)
 
 set(BETONFX_SOURCES
     Source/PluginProcessor.cpp
@@ -73,6 +111,8 @@ set(BETONFX_GUI_SOURCES
     Source/gui/StepGrid.cpp
     Source/gui/MacroPanel.cpp
     Source/gui/GeneratorPanel.cpp
+    Source/gui/ConsoleAssets.cpp
+    Source/gui/Console.cpp
     Source/gui/PluginEditor.cpp)
 
 target_sources(BETONFX PRIVATE ${BETONFX_SOURCES})
