@@ -85,11 +85,22 @@ jobs:
         run: |
           curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval_zip }}
           if [ "$RUNNER_OS" == "Windows" ]; then 7z x -y pluginval.zip > /dev/null; else unzip -q pluginval.zip; fi
-          if [ "$RUNNER_OS" == "Linux" ]; then
-            xvfb-run -a ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
-          else
-            ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
-          fi
+          run_pv() {
+            if [ "$RUNNER_OS" == "Linux" ]; then
+              xvfb-run -a ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
+            else
+              ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
+            fi
+          }
+          # Real test failures ("!!!") fail the build at once. pluginval itself occasionally
+          # crashes while shutting down after all tests passed; such runs are retried.
+          for attempt in 1 2 3; do
+            if run_pv > pluginval.log 2>&1; then cat pluginval.log; exit 0; fi
+            tail -n 40 pluginval.log
+            if grep -q "!!!" pluginval.log; then echo "pluginval reported failing tests"; exit 1; fi
+            echo "pluginval exited abnormally without a failing test (attempt $attempt), retrying"
+          done
+          exit 1
 
       - name: auval (macOS)
         if: runner.os == 'macOS'
