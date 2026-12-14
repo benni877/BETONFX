@@ -180,7 +180,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addBool   (pid::pitOn, true);
     addChoice (pid::pitKey, choices::keys(), 0);
     addChoice (pid::pitScale, choices::scales(), 1);
-    addChoice (pid::pitMode, choices::snapModes(), 0);
+    addChoice (pid::pitMode, choices::snapModes(), 1);   // detect / KEY mode: results always land in the key
 
     // MODULE 03 - time
     addBool  (pid::timOn, true);

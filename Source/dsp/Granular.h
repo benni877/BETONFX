@@ -21,6 +21,13 @@ public:
         float mix = 0.0f;          // 0..1, already 0 when the module is bypassed
         bool  quantize = true;
         int   scale = 0;
+        int   key = 0;
+        float sourceNote = -1.0f;   // pitch currently playing (KEY mode), <= 0 if unknown
+        /** Optional: sounding note per block of 'noteBlock' samples (ring, mask = size-1),
+            so a grain can look up the note at its own read position. */
+        const float* noteHistory = nullptr;
+        int noteMask = 0, noteBlock = 128;
+        int noteLead = 0;           // the history is known up to t + noteLead
     };
 
     void prepare (double sampleRate)
@@ -110,21 +117,43 @@ private:
         if (slot == nullptr)
             return;
 
+        const double jitterDelay = p.posJitter * maxJitter * rng.uni();
+        const double len = grainLen * (0.85 + 0.3 * rng.uni());
         float semis = p.pitchJitter * rng.bi();
         if (p.quantize && p.pitchJitter >= 0.5f)
         {
-            // pick a random scale interval inside the jitter range
             const int range = (int) std::floor (p.pitchJitter);
             int cands[64]; int nc = 0;
-            Scale::forEachInterval (p.scale, range, [&] (int iv) { if (nc < 64) cands[nc++] = iv; });
+            float srcNote = p.sourceNote;
+            if (p.noteHistory != nullptr)
+            {
+                // the note that sounded where this grain reads (its material may be up to 1 s old)
+                // a grain reads forward from its start: the middle of its material lies half a
+                // grain after the start, limited to what the history already knows
+                const double centre = std::min ((double) t - jitterDelay + 0.5 * len, (double) (t + p.noteLead - p.noteBlock));
+                const int64_t blk = std::max<int64_t> (0, (int64_t) centre) / p.noteBlock;
+                srcNote = p.noteHistory[(size_t) (blk & p.noteMask)];
+            }
+            if (srcNote > 0.0f)
+            {
+                // the source note is known: grains land on notes of the key
+                const int src = (int) std::lround (srcNote);
+                for (int nn = src - range; nn <= src + range && nc < 64; ++nn)
+                    if (Scale::contains (p.scale, nn - p.key))
+                        cands[nc++] = nn - src;
+            }
+            else
+            {
+                // unknown pitch: random scale interval inside the jitter range
+                Scale::forEachInterval (p.scale, range, [&] (int iv) { if (nc < 64) cands[nc++] = iv; });
+            }
             semis = nc > 0 ? (float) cands[rng.range (nc)] : 0.0f;
         }
         const double rate = std::pow (2.0, semis / 12.0);
-        const double len = grainLen * (0.85 + 0.3 * rng.uni());
 
         // Start far enough back so a faster grain never overtakes the write head.
         const double guard = len * std::max (0.0, rate - 1.0) + 4.0;
-        const double delay = guard + p.posJitter * maxJitter * rng.uni();
+        const double delay = guard + jitterDelay;
 
         const float pan = std::clamp (p.spread * rng.bi(), -1.0f, 1.0f);
         const float angle = (float) ((pan + 1.0f) * 0.25 * kPi);

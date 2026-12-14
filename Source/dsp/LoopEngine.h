@@ -310,20 +310,25 @@ private:
             src -= loopLen;
         }
 
-        // Too old for the ring buffer (very slow tempo + 4 bars): fall back to live input.
-        if ((double) now + stepLen - src > (double) ring.capacity() - 64.0)
+        // Too old for the ring buffer (very slow tempo + 4 bars), or not recorded yet
+        // (right after the start): play the live input instead of silence.
+        double dirUsed = dir;
+        if ((double) now + stepLen - src > (double) ring.capacity() - 64.0 || src < 0.0)
+        {
             src = T0;
+            dirUsed = 1.0;
+        }
 
         cur.src = src;
         cur.extent = extent;
         cur.subLen = std::max (1.0, subLen);
-        cur.dir = dir;
+        cur.dir = dirUsed;
         cur.repeat = repeat;
         cur.mute = s.slicerOn && spec.mute;
         cur.sub = std::min (repeat - 1, (int) (p / cur.subLen));
 
         const double q = p - cur.sub * cur.subLen;
-        restartReader (dir > 0 ? src + q * speed : src + extent - q * speed, dir, cur.mute, xstep);
+        restartReader (dirUsed > 0 ? src + q * speed : src + extent - q * speed, dirUsed, cur.mute, xstep);
     }
 
     double sr = 44100.0;

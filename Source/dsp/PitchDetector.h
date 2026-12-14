@@ -14,17 +14,24 @@ namespace beton::dsp
 class PitchDetector
 {
 public:
-    static constexpr int analysisSize = 1024;   // decimated samples
-    static constexpr int maxTau = 512;          // -> lowest pitch ~ 47 Hz at 24 kHz
+    static constexpr int maxAnalysis = 1024;    // decimated samples
+    static constexpr int maxTauLimit = 512;     // -> lowest pitch ~ 47 Hz at 24 kHz
 
-    void prepare (double sampleRate)
+    /** analysis / tau sizes in decimated samples: the defaults give a robust 64 ms window,
+        smaller values give a fast tracker. */
+    void prepare (double sampleRate, int analysis = maxAnalysis, int tau = maxTauLimit)
     {
         sr = sampleRate;
         decim = std::max (1, (int) std::lround (sampleRate / 24000.0));
+        analysisSize = std::clamp (analysis, 64, maxAnalysis);
+        maxTau = std::clamp (tau, 32, maxTauLimit);
     }
 
     /** Number of raw input samples that detect() wants. */
     int rawSamplesNeeded() const noexcept { return (analysisSize + maxTau) * decim; }
+
+    /** YIN aperiodicity of the last detection (0 = perfectly periodic). */
+    float getLastAperiodicity() const noexcept { return lastAperiodicity; }
 
     /** Returns a fractional MIDI note, or -1 if the signal is unvoiced / too quiet. */
     float detect (const float* raw) noexcept
@@ -39,6 +46,7 @@ public:
             x[(size_t) i] = acc / (float) decim;
             energy += (double) x[(size_t) i] * x[(size_t) i];
         }
+        lastAperiodicity = 1.0f;
         if (energy / total < 1.0e-7)
             return -1.0f;
 
@@ -76,6 +84,7 @@ public:
 
         // Parabolic interpolation
         const float a = d[(size_t) best - 1], b = d[(size_t) best], c = d[(size_t) best + 1];
+        lastAperiodicity = b;
         const float denom = a - 2.0f * b + c;
         const float shift = std::abs (denom) > 1.0e-9f ? 0.5f * (a - c) / denom : 0.0f;
         const double period = best + std::clamp (shift, -1.0f, 1.0f);
@@ -87,8 +96,9 @@ public:
 
 private:
     double sr = 44100.0;
-    int decim = 2;
-    std::array<float, analysisSize + maxTau> x {};
-    std::array<float, maxTau> d {};
+    int decim = 2, analysisSize = maxAnalysis, maxTau = maxTauLimit;
+    float lastAperiodicity = 1.0f;
+    std::array<float, maxAnalysis + maxTauLimit> x {};
+    std::array<float, maxTauLimit> d {};
 };
 } // namespace beton::dsp
