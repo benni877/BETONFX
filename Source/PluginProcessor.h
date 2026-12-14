@@ -64,6 +64,18 @@ public:
     std::atomic<float> inputLevel[2]  { 0.0f, 0.0f };   // RMS, linear
     std::atomic<float> outputLevel[2] { 0.0f, 0.0f };
     std::atomic<int>   activeSteps { 16 };
+
+    // ---- oscilloscope: the last scopeSize samples of input and output (mono), written lock-free by the audio thread
+    static constexpr int scopeSize = 4096;
+    std::array<std::atomic<float>, scopeSize> scopeIn {}, scopeOut {};
+    std::atomic<int> scopeWrite { 0 };
+    /** Sample relative to the newest one (offset <= 0). */
+    float scopeSample (bool input, int offset) const noexcept
+    {
+        const int pos = scopeWrite.load (std::memory_order_relaxed) + offset - 1;
+        const int i = ((pos % scopeSize) + scopeSize) % scopeSize;
+        return (input ? scopeIn : scopeOut)[(size_t) i].load (std::memory_order_relaxed);
+    }
     int getCurrentStep() const noexcept { return engine.displayStep.load (std::memory_order_relaxed); }
     float getHeadSpeed() const noexcept { return engine.displaySpeed.load (std::memory_order_relaxed); }
 
@@ -125,6 +137,7 @@ private:
     int64_t pendingStart = 0;
 
     bool lastRndTrigger = false;
+    bool transportStopped = false;   // host reports a stopped transport: pass-through
     int currentProgram = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BetonProcessor)

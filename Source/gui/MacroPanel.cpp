@@ -91,7 +91,10 @@ void MacroPanel::paint (Graphics& g)
 
 void MacroPanel::openAssign (int m)
 {
+    if (lastClosed->first == m && Time::getMillisecondCounter() - lastClosed->second < 400)
+        return;   // this click closed the box - don't open it again
     auto view = std::make_unique<MacroAssignView> (proc, m);
+    view->onClosed = [lc = lastClosed, m] { lc->first = m; lc->second = Time::getMillisecondCounter(); };
     view->setSize (380, 190);
     // launch inside the scaled main view so the box follows the UI size
     Component* root = this;
@@ -132,7 +135,11 @@ MacroAssignView::MacroAssignView (BetonProcessor& p, int m) : proc (p), macro (m
     refresh();
 }
 
-MacroAssignView::~MacroAssignView() { proc.macros.removeChangeListener (this); }
+MacroAssignView::~MacroAssignView()
+{
+    proc.macros.removeChangeListener (this);
+    if (onClosed) onClosed();
+}
 
 void MacroAssignView::refresh()
 {

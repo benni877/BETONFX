@@ -109,6 +109,8 @@ float BetonProcessor::stepSemitones (int step, float soundingNote, double speed)
 {
     // soundingNote: detected pitch of the material as it leaves the slicer/time stage
     // (fractional MIDI note, <= 0 if unknown). speed: read speed of the time module.
+    if (transportStopped)
+        return 0.0f;   // pass-through while the host is stopped
     const float speedSemis = speed > 0.0 ? (float) (12.0 * std::log2 (speed)) : 0.0f;   // pitch change of the time module
     const float lockSemis = (snap.b (pid::timOn) && snap.b (pid::timLock)) ? -speedSemis : 0.0f;
     if (snap.b (pid::pitOn))
@@ -265,6 +267,7 @@ void BetonProcessor::processChunk (float* L, float* R, int n, double ppq, double
         gp.quantize = snap.b (pid::grnQuant);
         gp.scale = snap.n (pid::pitScale);
         gp.key = snap.n (pid::pitKey);
+        gp.spawn = ! transportStopped;
         gp.sourceNote = (detectMode && lastDetected > 0.0f) ? lastDetected + lastScheduledSemis : -1.0f;
         // note history: what sounds at time t was analysed 'latency' samples earlier
         {
@@ -325,8 +328,12 @@ void BetonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     updateSnapshot();
 
-    // ---- host clock (free-running internal clock while the transport is stopped)
+    // ---- host clock. When the host reports a stopped transport, BETONFX passes the
+    // input straight through (slicer/time/pitch idle, no new grains) so nothing keeps
+    // playing after pause; reverb and delay tails ring out. Hosts without transport
+    // information get a free-running internal clock instead.
     double bpm = 120.0, beatsPerBar = 4.0, ppq = internalPpq;
+    bool stopped = false;
     if (auto* ph = getPlayHead())
     {
         if (auto pos = ph->getPosition())
@@ -336,17 +343,24 @@ void BetonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 if (ts->numerator > 0 && ts->denominator > 0)
                     beatsPerBar = ts->numerator * 4.0 / ts->denominator;
             if (pos->getIsPlaying())
+            {
                 if (auto q = pos->getPpqPosition())
                     ppq = *q;
+            }
+            else
+            {
+                stopped = true;
+            }
         }
     }
+    transportStopped = stopped;
     const double spb = 60.0 / bpm * sampleRate;
     internalPpq = ppq + n / spb;
 
     // ---- engine settings from the snapshot
     auto& es = engineSettings;
-    es.slicerOn = snap.b (pid::slcOn);
-    es.timeOn = snap.b (pid::timOn);
+    es.slicerOn = snap.b (pid::slcOn) && ! stopped;
+    es.timeOn = snap.b (pid::timOn) && ! stopped;
     es.bars = choices::barsValue (snap.n (pid::slcBars));
     es.steps = choices::stepsValue (snap.n (pid::slcSteps));
     es.xfadeMs = snap.f (pid::slcXfade);
@@ -373,6 +387,9 @@ void BetonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const float rl = buffer.getRMSLevel (0, 0, n);
         const float rr = chR != nullptr ? buffer.getRMSLevel (1, 0, n) : rl;
         inputLevel[0].store (rl); inputLevel[1].store (rr);
+        int w = scopeWrite.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+            scopeIn[(size_t) ((w + i) % scopeSize)].store (chR != nullptr ? 0.5f * (chL[i] + chR[i]) : chL[i], std::memory_order_relaxed);
     }
 
     float monoR[chunkSize];
@@ -396,6 +413,10 @@ void BetonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const float rl = buffer.getRMSLevel (0, 0, n);
         const float rr = chR != nullptr ? buffer.getRMSLevel (1, 0, n) : rl;
         outputLevel[0].store (rl); outputLevel[1].store (rr);
+        const int w = scopeWrite.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+            scopeOut[(size_t) ((w + i) % scopeSize)].store (chR != nullptr ? 0.5f * (chL[i] + chR[i]) : chL[i], std::memory_order_relaxed);
+        scopeWrite.store ((w + n) % scopeSize, std::memory_order_relaxed);
     }
 }
 

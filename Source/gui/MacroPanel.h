@@ -20,6 +20,7 @@ private:
     void openAssign (int macro);
 
     BetonProcessor& proc;
+    std::shared_ptr<std::pair<int, juce::uint32>> lastClosed = std::make_shared<std::pair<int, juce::uint32>> (-1, 0u);
     std::array<std::unique_ptr<Knob>, 4> knobs;
     std::array<juce::TextButton, 4> assignButtons;
 };
@@ -30,6 +31,8 @@ class MacroAssignView : public juce::Component, private juce::ChangeListener
 public:
     MacroAssignView (BetonProcessor& p, int macro);
     ~MacroAssignView() override;
+
+    std::function<void()> onClosed;
 
     void paint (juce::Graphics&) override;
     void resized() override;

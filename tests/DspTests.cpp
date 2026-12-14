@@ -392,7 +392,7 @@ void testRealtimeSafety()
     std::vector<float> L (48000), R (48000, 0.1f);
     for (auto& x : L) x = rnd.nextFloat() - 0.5f;
     rig.run (L, R, 256, true);
-    check (allocationCount.load() == 0 && allFinite (L), "stopped transport: free-running clock, no allocation");
+    check (allocationCount.load() == 0 && allFinite (L), "stopped transport: pass-through, no allocation");
     rig.head.playing = true; rig.head.ppq = 1000.37; rig.head.bpm = 173.0;
     rig.run (L, R, 333, true);
     check (allocationCount.load() == 0 && allFinite (L), "transport jump + tempo change");
@@ -610,6 +610,41 @@ void testGenerator()
            && other.proc->generator.settings.locks[PresetGenerator::mPitch], "generator settings are saved with the project");
 }
 
+void testPause()
+{
+    std::printf ("Transport pause\n");
+    Rig rig;
+    rig.proc->selectFactoryPreset (1);                     // Slab Shuffle: reordered + reversed slices
+    rig.set (pid::revMix, 0.0f); rig.set (pid::dlyMix, 0.0f); rig.set (pid::grnMix, 40.0f);
+    auto L = sine (96000 * 2, 330.0, rig.sr, 0.4f), R = L;
+    rig.run (L, R);
+
+    // pause: the input goes silent - nothing may keep playing from the buffer
+    rig.head.playing = false;
+    std::vector<float> L2 (48000, 0.0f), R2 (48000, 0.0f);
+    rig.run (L2, R2);
+    float tail = 0.0f;
+    for (size_t i = 4800 + 2400 + 6000; i < L2.size(); ++i)    // 100 ms + latency + grain release
+        tail = std::max (tail, std::max (std::abs (L2[i]), std::abs (R2[i])));
+    check (tail < 1.0e-3f, "after pause the slicer stops (no buffered material keeps playing)", tail);
+
+    // stopped transport passes the input through (only delayed by the latency)
+    rig.set (pid::grnMix, 0.0f);
+    auto L3 = sawRamp (48000, 4001), R3 = L3;
+    const auto in3 = L3;
+    rig.run (L3, R3);
+    double err = 0.0;
+    for (size_t i = 12000; i < L3.size(); ++i)
+        err = std::max (err, (double) std::abs (L3[i] - in3[i - 2400]));
+    check (err < 1.0e-3, "stopped transport: input passes through unchanged", err);
+
+    // play again: slicing resumes
+    rig.head.playing = true;
+    auto L4 = sine (96000, 330.0, rig.sr, 0.4f), R4 = L4;
+    rig.run (L4, R4);
+    check (allFinite (L4) && allFinite (R4), "playback resumes cleanly after pause");
+}
+
 /** Renders audible demos: a simple A-minor lead melody through several factory presets. */
 void renderDemos (const juce::File& dir)
 {
@@ -741,6 +776,7 @@ int main (int argc, char** argv)
     testRealtimeSafety();
     testStateAndPresets();
     testGenerator();
+    testPause();
     std::printf ("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

@@ -56,7 +56,11 @@ GeneratorPanel::GeneratorPanel (BetonProcessor& p, std::function<void()> cb)
     refresh();
 }
 
-GeneratorPanel::~GeneratorPanel() { proc.presets.removeChangeListener (this); }
+GeneratorPanel::~GeneratorPanel()
+{
+    proc.presets.removeChangeListener (this);
+    if (onClosed) onClosed();
+}
 
 void GeneratorPanel::refresh()
 {
@@ -132,28 +136,82 @@ void GeneratorPanel::paint (Graphics& g)
 }
 
 //==============================================================================
-void showModulePresetMenu (BetonProcessor& p, int module, Component& target)
+ModulePresetPanel::ModulePresetPanel (BetonProcessor& p, int m) : proc (p), module (m)
 {
-    PopupMenu menu;
-    menu.addSectionHeader (String (PresetGenerator::moduleName (module)) + " PRESETS");
-    const int current = p.generator.getCurrentBlock (module);
-    const char* groups[] = { "SUBTLE", "MEDIUM", "STRONG" };
-    for (int gIdx = 0; gIdx < 3; ++gIdx)
-    {
-        menu.addSectionHeader (groups[gIdx]);
+    // sorted by strength: subtle first
+    for (int e = 0; e <= 5; ++e)
         for (int b = 0; b < PresetGenerator::blocksPerModule; ++b)
-        {
-            const int e = PresetGenerator::blockEnergy (module, b);
-            const int group = e <= 1 ? 0 : (e <= 3 ? 1 : 2);
-            if (group == gIdx)
-                menu.addItem (b + 1, PresetGenerator::blockName (module, b), true, b == current);
-        }
+            if (PresetGenerator::blockEnergy (module, b) == e)
+                order.push_back (b);
+
+    for (int b : order)
+    {
+        auto* k = keys.add (new BlockKey (PresetGenerator::blockName (module, b), PresetGenerator::blockEnergy (module, b)));
+        k->onClick = [this, b] { proc.generator.applyBlock (module, b); refresh(); };
+        addAndMakeVisible (k);
     }
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target),
-                        [&p, module] (int result)
-                        {
-                            if (result > 0)
-                                p.generator.applyBlock (module, result - 1);
-                        });
+    proc.presets.addChangeListener (this);
+    setSize (pad * 2 + columns * keyW + (columns - 1) * gap, pad * 2 + header + rows * keyH + (rows - 1) * gap);
+    refresh();
 }
+
+ModulePresetPanel::~ModulePresetPanel()
+{
+    proc.presets.removeChangeListener (this);
+    if (onClosed) onClosed();
+}
+
+void ModulePresetPanel::refresh()
+{
+    const int current = proc.generator.getCurrentBlock (module);
+    for (size_t i = 0; i < order.size(); ++i)
+        keys[(int) i]->setToggleState (order[i] == current, dontSendNotification);
+}
+
+void ModulePresetPanel::resized()
+{
+    // column-major: read down the columns from subtle to strong
+    for (int i = 0; i < keys.size(); ++i)
+    {
+        const int col = i / rows, row = i % rows;
+        keys[i]->setBounds (pad + col * (keyW + gap), pad + header + row * (keyH + gap), keyW, keyH);
+    }
+}
+
+void ModulePresetPanel::paint (Graphics& g)
+{
+    auto* lf = BetonLookAndFeel::of (*this);
+    if (lf == nullptr) return;
+    auto r = getLocalBounds().reduced (pad).removeFromTop (header).toFloat();
+    g.setFont (lf->grotesk (16.0f));
+    g.setColour (colours::ochreLight);
+    g.drawText (String (PresetGenerator::moduleName (module)) + " PRESETS", r.removeFromTop (24.0f), Justification::centredLeft);
+    g.setFont (lf->grotesk (10.5f));
+    g.setColour (colours::paint.withAlpha (0.65f));
+    g.drawText ("Click a block to apply it - the panel stays open so you can compare.   Bars = strength",
+                r.removeFromTop (18.0f), Justification::centredLeft);
+}
+
+void ModulePresetPanel::BlockKey::paintButton (Graphics& g, bool highlighted, bool down)
+{
+    auto& lf = getLookAndFeel();
+    lf.drawButtonBackground (g, *this, Colours::black, highlighted, down);
+    auto* blf = dynamic_cast<BetonLookAndFeel*> (&lf);
+    auto r = getLocalBounds().toFloat().reduced (10.0f, 3.0f);
+    if (getToggleState() || down) r = r.translated (0.0f, 1.5f);
+
+    // strength: five small bars on the right
+    auto pips = r.removeFromRight (34.0f);
+    for (int i = 0; i < 5; ++i)
+    {
+        auto pip = Rectangle<float> (4.0f, 10.0f).withCentre ({ pips.getX() + 3.0f + (float) i * 6.5f, pips.getCentreY() });
+        g.setColour (i < energy ? colours::ochreLight : Colours::black.withAlpha (0.55f));
+        g.fillRect (pip);
+    }
+
+    if (blf != nullptr) g.setFont (blf->grotesk (13.0f));
+    g.setColour (getToggleState() ? colours::ochreLight : colours::paint);
+    g.drawFittedText (getButtonText(), r.toNearestInt(), Justification::centredLeft, 1, 0.75f);
+}
+
 } // namespace beton::gui

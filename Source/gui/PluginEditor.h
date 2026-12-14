@@ -6,6 +6,7 @@
 #include "StepGrid.h"
 #include "MacroPanel.h"
 #include "GeneratorPanel.h"
+#include "Console.h"
 
 namespace beton
 {
@@ -74,6 +75,9 @@ private:
     juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "SAVE" }, deleteButton { "DELETE" };
     juce::TextButton generateButton { "GENERATE" }, generatorMenuButton { "..." };
     void openGeneratorPanel();
+    void openModulePresets (ModulePanel& panel, int module);
+    CalloutGuard calloutGuard;
+    enum { ownerGenerator = 100 };
     juce::TextButton scaleKeys[3];
     VUMeter vuIn, vuOut;
     Knob dryWet, outGain;
@@ -117,11 +121,12 @@ public:
     void setUiScale (int percent);
     void advanceAnimations (float seconds) { view->advanceAnimations (seconds); }
     void randomizeAnimated() { view->randomizeAnimated(); }
+    void showMonitorTab (int t) { view->showTab ((gui::Console::Tab) t); }
 
 private:
     BetonProcessor& proc;
     gui::BetonLookAndFeel lnf;
-    std::unique_ptr<gui::MainView> view;
+    std::unique_ptr<gui::Console> view;
     juce::TooltipWindow tooltips { this, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BetonEditor)

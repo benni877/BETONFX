@@ -20,6 +20,7 @@ public:
         float sizeMs = 80.0f, density = 15.0f, posJitter = 0.2f, pitchJitter = 0.0f, spread = 0.5f;
         float mix = 0.0f;          // 0..1, already 0 when the module is bypassed
         bool  quantize = true;
+        bool  spawn = true;          // false: no new grains (e.g. host transport stopped)
         int   scale = 0;
         int   key = 0;
         float sourceNote = -1.0f;   // pitch currently playing (KEY mode), <= 0 if unknown
@@ -72,7 +73,11 @@ public:
             }
 
             spawnIn -= 1.0;
-            if (spawnIn <= 0.0)
+            if (! p.spawn)
+            {
+                spawnIn = std::max (spawnIn, 0.0);   // paused: no new grains, no burst on resume
+            }
+            else if (spawnIn <= 0.0)
             {
                 spawn (grainLen, p, maxJitter);
                 spawnIn += sr / density * (0.5 + rng.uni());
