@@ -351,10 +351,20 @@ void VUMeter::paint (Graphics& g)
         lf->drawScrew (g, { r.getRight() - 7.0f, r.getBottom() - 7.0f }, 3.2f, 0.9f);
     }
 
-    // aged paper face
+    // face: cream paper, white, amber backlit or green backlit
+    const int variant = lf != nullptr ? lf->getStyle (BetonLookAndFeel::stVU) : 0;
+    Colour faceLight, faceDark, ink = colours::ink, needleCol = colours::black, redZone = colours::signalRed;
+    switch (variant)
+    {
+        default:
+        case 0: faceLight = Colour (0xffeee2bd); faceDark = Colour (0xffc6b17c); break;
+        case 1: faceLight = Colour (0xfff7f5ef); faceDark = Colour (0xffd3cfc4); break;
+        case 2: faceLight = Colour (0xff8a5414); faceDark = Colour (0xff1e1206); ink = Colour (0xffffcf7a); needleCol = Colour (0xfffff2d6); redZone = Colour (0xffff5b3a); break;
+        case 3: faceLight = Colour (0xffd5eab0); faceDark = Colour (0xff86a865); ink = Colour (0xff15220f); needleCol = Colour (0xff0c120a); break;
+    }
     auto face = r.reduced (14.0f, 12.0f);
-    ColourGradient fg (Colour (0xffeee2bd), face.getCentreX(), face.getY() + face.getHeight() * 0.35f,
-                       Colour (0xffc6b17c), face.getX(), face.getBottom(), true);
+    ColourGradient fg (faceLight, face.getCentreX(), face.getY() + face.getHeight() * 0.35f,
+                       faceDark, face.getX(), face.getBottom(), true);
     g.setGradientFill (fg);
     g.fillRect (face);
 
@@ -370,11 +380,11 @@ void VUMeter::paint (Graphics& g)
 
         Path arc;
         arc.addCentredArc (pivot.x, pivot.y, radius * 0.86f, radius * 0.86f, 0.0f, aMin, angleOf (0.0f), true);
-        g.setColour (colours::ink);
+        g.setColour (ink);
         g.strokePath (arc, PathStrokeType (1.4f));
         Path red;
         red.addCentredArc (pivot.x, pivot.y, radius * 0.875f, radius * 0.875f, 0.0f, angleOf (0.0f), aMax, true);
-        g.setColour (colours::signalRed);
+        g.setColour (redZone);
         g.strokePath (red, PathStrokeType (4.0f));
 
         const int marks[] = { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 };
@@ -383,7 +393,7 @@ void VUMeter::paint (Graphics& g)
             const float a = angleOf ((float) m);
             const auto p1 = pivot.getPointOnCircumference (radius * 0.86f, a);
             const auto p2 = pivot.getPointOnCircumference (radius * (m == 0 || m == -20 ? 0.98f : 0.94f), a);
-            g.setColour (m > 0 ? colours::signalRed : colours::ink);
+            g.setColour (m > 0 ? redZone : ink);
             g.drawLine ({ p1, p2 }, 1.3f);
             const bool labelled = m == -20 || m == -10 || m == -7 || m == -5 || m == -3 || m == 0 || m == 3;
             if (lf != nullptr && labelled)
@@ -396,7 +406,7 @@ void VUMeter::paint (Graphics& g)
 
         if (lf != nullptr)
         {
-            g.setColour (colours::ink);
+            g.setColour (ink);
             g.setFont (lf->grotesk (15.0f));
             g.drawText ("VU", face.withTrimmedTop (face.getHeight() * 0.48f).withHeight (18.0f).toNearestInt(), Justification::centred);
             g.setFont (lf->grotesk (8.5f));
@@ -408,7 +418,7 @@ void VUMeter::paint (Graphics& g)
         const auto tip = pivot.getPointOnCircumference (radius * 0.97f, a);
         g.setColour (Colours::black.withAlpha (0.18f));
         g.drawLine ({ pivot.translated (2.5f, 1.5f), tip.translated (2.5f, 1.5f) }, 2.2f);
-        g.setColour (colours::black);
+        g.setColour (needleCol);
         g.drawLine ({ pivot, tip }, 1.3f);
 
         // depth: the bezel shades the top of the face, the glass reflects
@@ -637,7 +647,7 @@ void ModulePanel::paint (Graphics& g)
 
     // the block: a different, smoother pour of concrete, lit from the top left
     auto block = r.reduced (3.0f);
-    Textures::drawRegion (g, lf->textures().slab(), block, block + getPosition().toFloat());
+    Textures::drawRegion (g, lf->slabImage(), block, block + getPosition().toFloat());
     ColourGradient light (Colours::white.withAlpha (0.07f), block.getX(), block.getY(),
                           Colours::black.withAlpha (0.10f), block.getRight(), block.getBottom(), false);
     g.setGradientFill (light);

@@ -43,6 +43,13 @@ namespace
         float panelWidth;    // formwork panel width (base px)
         uint32_t seed;
         bool tieHoles;
+        float clouds = 0.16f;          // large-scale tonal variation
+        float stains = 1.0f;           // pour marks / water runs
+        float holes = 1.0f;            // bug-hole density
+        float aggregate = 0.0f;        // exposed pebbles (Waschbeton)
+        float joints = 1.0f;           // visibility of board / panel joints
+        float tieSpacing = 3.0f;       // tie holes every n boards
+        float tr = 1.0f, tg = 0.985f, tb = 0.95f;   // colour tint
     };
 
     juce::Image makeConcrete (int w, int h, float res, const ConcreteStyle& st)
@@ -65,7 +72,7 @@ namespace
                     const float clouds = fbm (bx * 0.0065f, by * 0.0065f, 4, st.seed);
                     const float mottling = fbm (bx * 0.045f, by * 0.045f, 3, st.seed + 17u);
                     const float wood = fbm (bx * 0.004f, by * 0.32f, 2, st.seed + 53u);
-                    field[(size_t) (gy * gw + gx)] = (clouds - 0.5f) * 0.16f + (mottling - 0.5f) * 0.07f + (wood - 0.5f) * 0.03f;
+                    field[(size_t) (gy * gw + gx)] = (clouds - 0.5f) * st.clouds + (mottling - 0.5f) * 0.07f + (wood - 0.5f) * 0.03f * st.joints;
                 }
 
             for (int y = 0; y < h; ++y)
@@ -98,9 +105,9 @@ namespace
                     else if (speck < 0.006f) v += 0.05f;
 
                     v = juce::jlimit (0.0f, 1.0f, v);
-                    const auto r = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f + 2.0f));
-                    const auto g = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * 0.985f));
-                    const auto bl = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * 0.95f));
+                    const auto r = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * st.tr + 2.0f));
+                    const auto g = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * st.tg));
+                    const auto bl = (uint8_t) juce::jlimit (0, 255, (int) (v * 255.0f * st.tb));
                     reinterpret_cast<juce::PixelRGB*> (line + x * bd.pixelStride)->setARGB (255, r, g, bl);
                 }
             }
@@ -117,11 +124,11 @@ namespace
         {
             for (int k = 0; k < (int) (bw / 70.0f); ++k)
             {
-                if (rng.uni() > 0.55f) continue;
+                if (rng.uni() > 0.55f * juce::jmin (1.6f, st.stains)) continue;
                 const float x = rng.uni() * bw;
-                const float len = 20.0f + rng.uni() * 90.0f;
+                const float len = (20.0f + rng.uni() * 90.0f) * juce::jmax (1.0f, st.stains);
                 const float width = 2.0f + rng.uni() * 9.0f;
-                juce::ColourGradient cg (juce::Colours::black.withAlpha (0.10f + rng.uni() * 0.08f), x, y,
+                juce::ColourGradient cg (juce::Colours::black.withAlpha (juce::jmin (0.4f, (0.10f + rng.uni() * 0.08f) * st.stains)), x, y,
                                          juce::Colours::transparentBlack, x, y + len, false);
                 g.setGradientFill (cg);
                 g.fillRect (x, y, width, len);
@@ -131,16 +138,16 @@ namespace
         // formwork joints (Schalungsfugen): dark line + light lip
         for (float y = st.boardHeight; y < bh; y += st.boardHeight)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.20f));
+            g.setColour (juce::Colours::black.withAlpha (0.20f * st.joints));
             g.fillRect (0.0f, y - 0.5f, bw, 1.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.10f));
+            g.setColour (juce::Colours::white.withAlpha (0.10f * st.joints));
             g.fillRect (0.0f, y + 0.5f, bw, 1.0f);
         }
         for (float x = st.panelWidth; x < bw; x += st.panelWidth)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.26f));
+            g.setColour (juce::Colours::black.withAlpha (juce::jmin (0.5f, 0.26f * st.joints)));
             g.fillRect (x - 0.75f, 0.0f, 1.5f, bh);
-            g.setColour (juce::Colours::white.withAlpha (0.08f));
+            g.setColour (juce::Colours::white.withAlpha (0.08f * st.joints));
             g.fillRect (x + 0.75f, 0.0f, 1.0f, bh);
         }
 
@@ -148,7 +155,7 @@ namespace
         if (st.tieHoles)
         {
             for (float x = st.panelWidth * 0.25f; x < bw; x += st.panelWidth * 0.5f)
-                for (float y = st.boardHeight * 1.5f; y < bh; y += st.boardHeight * 3.0f)
+                for (float y = st.boardHeight * 1.5f; y < bh; y += st.boardHeight * st.tieSpacing)
                 {
                     const float r = 5.5f;
                     g.setColour (juce::Colours::black.withAlpha (0.10f));
@@ -163,7 +170,26 @@ namespace
         }
 
         // bug holes (Lunker): small air pockets
-        const int holes = (int) (bw * bh / 2600.0f);
+        // exposed aggregate (Waschbeton): rounded river pebbles standing out of the cement
+        if (st.aggregate > 0.0f)
+        {
+            const int stones = (int) (bw * bh / 60.0f * st.aggregate);
+            for (int i = 0; i < stones; ++i)
+            {
+                const float x = rng.uni() * bw, y = rng.uni() * bh;
+                const float r = 0.9f + rng.uni() * rng.uni() * 3.4f;
+                const float rx = r * (0.8f + rng.uni() * 0.5f), ry = r * (0.7f + rng.uni() * 0.4f);
+                const float tone = 0.35f + rng.uni() * 0.5f;
+                const auto base = juce::Colour::fromFloatRGBA (tone * (1.0f + rng.bi() * 0.08f), tone * 0.96f, tone * (0.88f + rng.uni() * 0.08f), 1.0f);
+                g.setColour (juce::Colours::black.withAlpha (0.35f));
+                g.fillEllipse (x - rx + 0.5f, y - ry + 0.8f, rx * 2.0f, ry * 2.0f);
+                juce::ColourGradient cg (base.brighter (0.5f), x - rx * 0.4f, y - ry * 0.5f, base.darker (0.4f), x + rx, y + ry, true);
+                g.setGradientFill (cg);
+                g.fillEllipse (x - rx, y - ry, rx * 2.0f, ry * 2.0f);
+            }
+        }
+
+        const int holes = (int) (bw * bh / 2600.0f * st.holes);
         for (int i = 0; i < holes; ++i)
         {
             const float x = rng.uni() * bw, y = rng.uni() * bh;
@@ -212,11 +238,60 @@ namespace
 
 Textures::Textures()
 {
-    const int w = juce::roundToInt (baseWidth * resolution);
-    const int h = juce::roundToInt (baseHeight * resolution);
-    wallImage = makeConcrete (w, h, resolution, { 0.60f, 46.0f, 427.0f, 1234u, true });
-    slabImage = makeConcrete (w, h, resolution, { 0.68f, 1000.0f, 2000.0f, 98765u, false });
     grimeImage = makeGrime (128, 4242u);
+}
+
+const char* Textures::concreteName (int style)
+{
+    static const char* names[numConcreteStyles] = { "Board-Formed", "Smooth Light", "Weathered Dark", "Exposed Aggregate" };
+    return names[juce::jlimit (0, numConcreteStyles - 1, style)];
+}
+
+const Textures::Pair& Textures::get (int style) const
+{
+    style = juce::jlimit (0, numConcreteStyles - 1, style);
+    auto& p = pairs[(size_t) style];
+    if (p.wall.isNull())
+    {
+        const int w = juce::roundToInt (baseWidth * resolution);
+        const int h = juce::roundToInt (baseHeight * resolution);
+        ConcreteStyle wall, slab;
+        switch (style)
+        {
+            default:
+            case 0:   // board-formed: formwork boards, tie holes, pour marks
+                wall = { 0.60f, 46.0f, 427.0f, 1234u, true };
+                slab = { 0.68f, 1000.0f, 2000.0f, 98765u, false };
+                break;
+            case 1:   // smooth light architectural concrete, large panels with tie-hole grid
+                wall = { 0.75f, 200.0f, 320.0f, 4321u, true };
+                wall.clouds = 0.09f; wall.stains = 0.45f; wall.holes = 0.45f; wall.joints = 1.3f; wall.tieSpacing = 0.5f;
+                wall.tr = 0.985f; wall.tg = 0.99f; wall.tb = 1.0f;
+                slab = { 0.82f, 1000.0f, 2000.0f, 5555u, false };
+                slab.clouds = 0.07f; slab.holes = 0.35f; slab.stains = 0.3f;
+                slab.tr = 0.985f; slab.tg = 0.99f; slab.tb = 1.0f;
+                break;
+            case 2:   // dark, weathered, heavy water runs
+                wall = { 0.45f, 46.0f, 427.0f, 2468u, true };
+                wall.clouds = 0.24f; wall.stains = 2.4f; wall.holes = 1.6f;
+                wall.tr = 0.98f; wall.tg = 0.985f; wall.tb = 0.97f;
+                slab = { 0.54f, 1000.0f, 2000.0f, 1357u, false };
+                slab.clouds = 0.20f; slab.stains = 1.6f; slab.holes = 1.3f;
+                slab.tr = 0.98f; slab.tg = 0.985f; slab.tb = 0.97f;
+                break;
+            case 3:   // exposed aggregate (washed concrete), warm tone
+                wall = { 0.60f, 10000.0f, 427.0f, 8642u, false };
+                wall.aggregate = 1.0f; wall.stains = 0.6f; wall.holes = 0.2f; wall.clouds = 0.12f;
+                wall.tr = 1.0f; wall.tg = 0.965f; wall.tb = 0.89f;
+                slab = { 0.70f, 1000.0f, 2000.0f, 9753u, false };
+                slab.stains = 0.5f; slab.clouds = 0.1f;
+                slab.tr = 1.0f; slab.tg = 0.975f; slab.tb = 0.92f;
+                break;
+        }
+        p.wall = makeConcrete (w, h, resolution, wall);
+        p.slab = makeConcrete (w, h, resolution, slab);
+    }
+    return p;
 }
 
 void Textures::drawRegion (juce::Graphics& g, const juce::Image& tex, juce::Rectangle<float> dest,

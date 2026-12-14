@@ -348,6 +348,11 @@ void BetonProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.removeChild (state.getChildWithName (MacroManager::treeType), nullptr);
     state.appendChild (macros.toValueTree(), nullptr);
     state.setProperty ("uiScale", uiScalePercent.load(), nullptr);
+    {
+        juce::StringArray st;
+        for (auto& v : uiStyle) st.add (juce::String (v.load()));
+        state.setProperty ("uiStyle", st.joinIntoString (","), nullptr);
+    }
     state.setProperty ("presetName", presets.getCurrentName(), nullptr);
     state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("version", BETONFX_VERSION_STRING, nullptr);
@@ -365,6 +370,11 @@ void BetonProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto tree = juce::ValueTree::fromXml (*xml);
     macros.fromValueTree (tree.getChildWithName (MacroManager::treeType));
     uiScalePercent.store (juce::jlimit (100, 200, (int) tree.getProperty ("uiScale", 100)));
+    {
+        const auto st = juce::StringArray::fromTokens (tree.getProperty ("uiStyle").toString(), ",", "");
+        for (int i = 0; i < numUiStyles && i < st.size(); ++i)
+            uiStyle[(size_t) i].store (juce::jlimit (0, 3, st[i].getIntValue()));
+    }
     presets.setCurrentName (tree.getProperty ("presetName", "Init").toString());
     currentProgram = juce::jlimit (0, presets.numFactory() - 1, (int) tree.getProperty ("program", 0));
     tree.removeChild (tree.getChildWithName (MacroManager::treeType), nullptr);

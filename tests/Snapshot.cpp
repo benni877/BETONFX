@@ -77,9 +77,66 @@ namespace
     }
 }
 
+/** Renders every design element in all its variants (crops at 150 %). */
+int renderVariants (const juce::File& dir)
+{
+    using LF = beton::gui::BetonLookAndFeel;
+    dir.createDirectory();
+
+    // region of the window (100 % coordinates) that shows each element best
+    const juce::Rectangle<int> crops[LF::numStyleElements] = {
+        { 0, 0, 1280, 800 },        // concrete: whole window
+        { 306, 490, 370, 294 },     // knobs: GRAIN module
+        { 16, 490, 280, 294 },      // toggles: TIME module
+        { 296, 142, 520, 338 },     // step keys: matrix (left part)
+        { 296, 142, 520, 338 },     // lamps: matrix (left part)
+        { 16, 142, 270, 338 },      // nameplates: SLICER + PITCH
+        { 296, 142, 520, 338 },     // counters: matrix (left part)
+        { 786, 14, 312, 116 },      // VU meters
+        { 16, 14, 330, 116 },       // logo
+        { 306, 490, 750, 294 },     // lettering: GRAIN + SPACE
+    };
+
+    for (int e = 0; e < LF::numStyleElements; ++e)
+        for (int v = 0; v < LF::numVariants; ++v)
+        {
+            auto proc = std::make_unique<beton::BetonProcessor>();
+            proc->setPlayConfigDetails (2, 2, 48000.0, 512);
+            proc->prepareToPlay (48000.0, 512);
+            proc->selectFactoryPreset (22);
+            for (int st : { 1, 4, 9 })  proc->setParamValue (beton::pid::step (st, beton::pid::fRev), 1.0f);
+            for (int st : { 2, 6 })     proc->setParamValue (beton::pid::step (st, beton::pid::fRep), 1.0f);
+            proc->setParamValue (beton::pid::step (5, beton::pid::fMute), 1.0f);
+            proc->setParamValue (beton::pid::step (7, beton::pid::fStop), 1.0f);
+            proc->setParamValue (beton::pid::grnMix, 35.0f);
+            proc->setParamValue (beton::pid::revMix, 25.0f);
+            proc->setParamValue (beton::pid::timHalf, 1.0f);
+            proc->inputLevel[0] = proc->inputLevel[1] = 0.09f;
+            proc->outputLevel[0] = proc->outputLevel[1] = 0.12f;
+            proc->uiScalePercent = 150;
+            proc->uiStyle[(size_t) e] = v;
+
+            std::unique_ptr<juce::AudioProcessorEditor> editor (proc->createEditor());
+            editor->setVisible (true);
+            if (auto* be = dynamic_cast<beton::BetonEditor*> (editor.get()))
+                be->advanceAnimations (0.8f);
+            const auto crop = (crops[e].toFloat() * 1.5f).toNearestInt();
+            auto img = editor->createComponentSnapshot (crop, true, 1.0f);
+            juce::PNGImageFormat png;
+            auto file = dir.getChildFile ("e" + juce::String (e) + "_v" + juce::String (v) + ".png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            png.writeImageToStream (img, out);
+            std::printf ("%d|%d|%s|%s|%s\n", e, v, LF::elementName (e), LF::variantName (e, v), file.getFullPathName().toRawUTF8());
+        }
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 2 && juce::String (argv[1]) == "--variants")
+        return renderVariants (juce::File (juce::String (argv[2])));
     if (argc > 2 && juce::String (argv[1]) == "--anim")
         return renderAnimation (juce::File (juce::String (argv[2])));
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());

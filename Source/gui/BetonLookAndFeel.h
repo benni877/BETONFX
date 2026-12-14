@@ -33,6 +33,17 @@ public:
 
     const Textures& textures() const noexcept { return *tex; }
 
+    // ---- selectable looks: every design element has variants A-D
+    enum StyleElement { stConcrete = 0, stKnob, stToggle, stKey, stLamp, stPlate, stCounter, stVU, stLogo, stLettering,
+                        numStyleElements };
+    static constexpr int numVariants = 4;
+    static const char* elementName (int element);
+    static const char* variantName (int element, int variant);
+    void setStyle (int element, int variant) noexcept { styles[(size_t) element] = juce::jlimit (0, numVariants - 1, variant); }
+    int  getStyle (int element) const noexcept        { return styles[(size_t) element]; }
+    const juce::Image& wallImage() const { return tex->wall (getStyle (stConcrete)); }
+    const juce::Image& slabImage() const { return tex->slab (getStyle (stConcrete)); }
+
     // ---- drawing helpers shared by the widgets
     /** Text with stencil bridges cut through closed counters, painted and worn. */
     void drawStencilText (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
@@ -81,6 +92,10 @@ public:
     juce::Font getAlertWindowFont() override;
 
 private:
+    void drawKnobBody (juce::Graphics&, juce::Point<float> c, float knobR, float angle, bool small) const;
+
+    void drawSwitchLever (juce::Graphics&, juce::Rectangle<float> plate, float lever, bool on) const;
+    std::array<int, numStyleElements> styles {};
     juce::Typeface::Ptr russo, blackOps;
     juce::SharedResourcePointer<Textures> tex;
 };

@@ -411,7 +411,7 @@ void MainView::paint (Graphics& g)
     auto* lf = BetonLookAndFeel::of (*this);
     if (lf == nullptr) { g.fillAll (Colours::grey); return; }
 
-    Textures::drawRegion (g, lf->textures().wall(), getLocalBounds().toFloat(), getLocalBounds().toFloat());
+    Textures::drawRegion (g, lf->wallImage(), getLocalBounds().toFloat(), getLocalBounds().toFloat());
 
     // daylight from the top left, darker corners
     {
@@ -424,32 +424,49 @@ void MainView::paint (Graphics& g)
         g.fillRect (getLocalBounds());
     }
 
-    // ---- logo block: black painted steel plate with stencil lettering
-    auto logo = Rectangle<float> (16.0f, 14.0f, 326.0f, 116.0f);
-    DropShadow (Colours::black.withAlpha (0.55f), 8, { 2, 4 }).drawForRectangle (g, logo.toNearestInt());
-    ColourGradient lg (Colour (0xff22211f), logo.getX(), logo.getY(), Colour (0xff0f0e0d), logo.getX(), logo.getBottom(), false);
-    g.setGradientFill (lg);
-    g.fillRect (logo);
-    g.setFillType (FillType (lf->textures().grime(), AffineTransform::scale (0.8f)));
-    g.setOpacity (0.16f);
-    g.fillRect (logo);
-    g.setOpacity (1.0f);
-    g.setColour (Colours::white.withAlpha (0.08f));
-    g.fillRect (logo.getX(), logo.getY(), logo.getWidth(), 1.0f);
-    lf->drawStencilText (g, "BETONFX", Rectangle<float> (logo.getX() + 14.0f, logo.getY() + 30.0f, logo.getWidth() - 28.0f, 52.0f), 58.0f,
-                         colours::paint, Justification::centredLeft, false, 0.3f, true);
-    auto band = logo.removeFromBottom (32.0f).reduced (8.0f, 5.0f);
-    g.setColour (colours::signalRed);
-    g.fillRect (band);
-    g.setColour (Colours::white.withAlpha (0.12f));
-    g.fillRect (band.getX(), band.getY(), band.getWidth(), 1.0f);
-    g.setFont (lf->grotesk (11.0f));
-    g.setColour (colours::paint);
-    g.drawFittedText ("MELODY TRANSFORMER", band.reduced (8.0f, 0.0f).toNearestInt(), Justification::centredLeft, 1, 0.7f);
-    g.setFont (lf->stencilFont (11.0f));
-    g.drawText ("SERIES 1", band.reduced (8.0f, 0.0f).toNearestInt(), Justification::centredRight);
-    for (auto pt : { Point<float> (logo.getX() + 7.0f, logo.getY() + 7.0f), Point<float> (logo.getRight() - 7.0f, logo.getY() + 7.0f) })
-        lf->drawRivet (g, pt, 2.4f);
+    // ---- logo block (variants: black plate + red band, red plate, painted on concrete, ochre plate)
+    {
+        const int variant = lf->getStyle (BetonLookAndFeel::stLogo);
+        auto logo = Rectangle<float> (16.0f, 14.0f, 326.0f, 116.0f);
+        Colour plateTop, plateBottom, logoText, bandColour, bandText;
+        bool plate = true;
+        switch (variant)
+        {
+            default:
+            case 0: plateTop = Colour (0xff22211f); plateBottom = Colour (0xff0f0e0d); logoText = colours::paint; bandColour = colours::signalRed; bandText = colours::paint; break;
+            case 1: plateTop = colours::signalRed.brighter (0.15f); plateBottom = colours::signalRed.darker (0.45f); logoText = colours::paint; bandColour = Colour (0xff141414); bandText = colours::paint; break;
+            case 2: plate = false; logoText = colours::black.withAlpha (0.9f); bandColour = colours::ochre; bandText = colours::black; break;
+            case 3: plateTop = colours::ochreLight; plateBottom = colours::ochre.darker (0.35f); logoText = Colour (0xff141414); bandColour = Colour (0xff141414); bandText = colours::ochreLight; break;
+        }
+        if (plate)
+        {
+            DropShadow (Colours::black.withAlpha (0.55f), 8, { 2, 4 }).drawForRectangle (g, logo.toNearestInt());
+            ColourGradient lg (plateTop, logo.getX(), logo.getY(), plateBottom, logo.getX(), logo.getBottom(), false);
+            g.setGradientFill (lg);
+            g.fillRect (logo);
+            g.setFillType (FillType (lf->textures().grime(), AffineTransform::scale (0.8f)));
+            g.setOpacity (0.16f);
+            g.fillRect (logo);
+            g.setOpacity (1.0f);
+            g.setColour (Colours::white.withAlpha (0.08f));
+            g.fillRect (logo.getX(), logo.getY(), logo.getWidth(), 1.0f);
+        }
+        lf->drawStencilText (g, "BETONFX", Rectangle<float> (logo.getX() + 14.0f, logo.getY() + 30.0f, logo.getWidth() - 28.0f, 52.0f), 58.0f,
+                             logoText, Justification::centredLeft, false, plate ? 0.3f : 0.45f, true);
+        auto band = logo.removeFromBottom (32.0f).reduced (8.0f, 5.0f);
+        g.setColour (bandColour);
+        g.fillRect (band);
+        g.setColour (Colours::white.withAlpha (0.12f));
+        g.fillRect (band.getX(), band.getY(), band.getWidth(), 1.0f);
+        g.setFont (lf->grotesk (11.0f));
+        g.setColour (bandText);
+        g.drawFittedText ("MELODY TRANSFORMER", band.reduced (8.0f, 0.0f).toNearestInt(), Justification::centredLeft, 1, 0.7f);
+        g.setFont (lf->stencilFont (11.0f));
+        g.drawText ("SERIES 1", band.reduced (8.0f, 0.0f).toNearestInt(), Justification::centredRight);
+        if (plate)
+            for (auto pt : { Point<float> (logo.getX() + 7.0f, logo.getY() + 7.0f), Point<float> (logo.getRight() - 7.0f, logo.getY() + 7.0f) })
+                lf->drawRivet (g, pt, 2.4f);
+    }
 
     // ---- painted labels on the wall
     lf->drawStencilText (g, "PRESET", { 356.0f, 14.0f, 140.0f, 24.0f }, 17.0f, colours::black.withAlpha (0.88f),
@@ -483,6 +500,8 @@ void MainView::paint (Graphics& g)
 BetonEditor::BetonEditor (BetonProcessor& p)
     : AudioProcessorEditor (&p), proc (p)
 {
+    for (int e = 0; e < gui::BetonLookAndFeel::numStyleElements; ++e)
+        lnf.setStyle (e, proc.uiStyle[(size_t) e].load());
     setLookAndFeel (&lnf);
     view = std::make_unique<gui::MainView> (p, [this] (int s) { setUiScale (s); });
     addAndMakeVisible (*view);

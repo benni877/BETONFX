@@ -67,6 +67,8 @@ public:
 
     // ---- editor settings (stored in the plugin state)
     std::atomic<int> uiScalePercent { 100 };
+    static constexpr int numUiStyles = 10;                // design elements, see gui::BetonLookAndFeel::StyleElement
+    std::array<std::atomic<int>, numUiStyles> uiStyle {};  // chosen variant (0..3) per element
 
 private:
     void timerCallback() override;
