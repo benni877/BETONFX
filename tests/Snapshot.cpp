@@ -26,9 +26,12 @@ namespace
         proc->setPlayConfigDetails (2, 2, sr, 1600);
         proc->setPlayHead (&head);
         proc->prepareToPlay (sr, 1600);
-        proc->uiScalePercent = 100;
+        proc->uiScalePercent = 150;
         proc->selectFactoryPreset (22);
         proc->setParamValue (beton::pid::revMix, 25.0f);
+        proc->setParamValue (beton::pid::grnMix, 35.0f);
+        proc->setParamValue (beton::pid::dlyMix, 30.0f);
+        proc->setParamValue (beton::pid::dlyPP, 1.0f);
 
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditor());
         auto* editor = dynamic_cast<beton::BetonEditor*> (ed.get());
@@ -40,7 +43,7 @@ namespace
         int64_t sample = 0;
         juce::AudioBuffer<float> buf (2, 1600);
         juce::MidiBuffer midi;
-        const int frames = 30 * 9;
+        const int frames = 30 * 14;
 
         for (int f = 0; f < frames; ++f)
         {
@@ -49,6 +52,10 @@ namespace
             if (f == 165) proc->setParamValue (beton::pid::macro1, 0.8f);    // macro sweep
             if (f == 210) proc->setParamValue (beton::pid::timStop, 1.0f);   // 7.0 s: tape stop
             if (f == 250) proc->setParamValue (beton::pid::timStop, 0.0f);
+            if (f == 270) { proc->generator.generate(); editor->showMonitorTab (2); }   // 9.0 s: GENERATE, recipe
+            if (f == 315) editor->showMonitorTab (1);                                   // 10.5 s: scope
+            if (f == 360) editor->showMonitorTab (3);                                   // 12.0 s: presets
+            if (f == 400) editor->showMonitorTab (0);
 
             for (int i = 0; i < 1600; ++i, ++sample)
             {
