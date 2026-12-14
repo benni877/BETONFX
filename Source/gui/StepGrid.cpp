@@ -13,15 +13,10 @@ namespace
     constexpr int rowGap = 5;
     constexpr int numRows = 7;
 
-    struct RowLabel { const char* cyr; const char* lat; };
+    struct RowLabel { const char* main; const char* sub; };
     const RowLabel rowLabels[] = {
-        { "\xd0\xa8\xd0\x90\xd0\x93", "STEP" },                                                       // ШАГ
-        { "\xd0\xa4\xd0\xa0\xd0\x90\xd0\x93\xd0\x9c.", "SLICE" },                                     // ФРАГМ.
-        { "\xd0\x92\xd0\xab\xd0\xa1\xd0\x9e\xd0\xa2\xd0\x90", "PITCH" },                              // ВЫСОТА
-        { "\xd0\xa0\xd0\x95\xd0\x92\xd0\x95\xd0\xa0\xd0\xa1", "REVERSE" },                            // РЕВЕРС
-        { "\xd0\x9f\xd0\x9e\xd0\x92\xd0\xa2\xd0\x9e\xd0\xa0", "REPEAT" },                             // ПОВТОР
-        { "\xd0\xa2\xd0\x98\xd0\xa8\xd0\x98\xd0\x9d\xd0\x90", "MUTE" },                               // ТИШИНА
-        { "\xd0\xa1\xd0\xa2\xd0\x9e\xd0\x9f", "TAPE STOP" },                                          // СТОП
+        { "STEP", "PLAYHEAD" }, { "SLICE", "SOURCE" }, { "PITCH", "SEMITONES" }, { "REVERSE", "BACKWARDS" },
+        { "REPEAT", "RATCHET" }, { "MUTE", "SILENCE" }, { "STOP", "TAPE STOP" },
     };
 }
 
@@ -40,11 +35,8 @@ StepGrid::StepGrid (BetonProcessor& p) : proc (p)
                                  (Component*) c.rep.get(), (Component*) c.mute.get(), (Component*) c.stop.get() })
             addChildComponent (comp);
     }
-    timerCallback();
-    startTimerHz (30);
+    animate (0.0f);
 }
-
-StepGrid::~StepGrid() { stopTimer(); }
 
 Rectangle<int> StepGrid::rowArea (int row) const
 {
@@ -85,23 +77,36 @@ void StepGrid::resized()
     repaint();
 }
 
-void StepGrid::timerCallback()
+void StepGrid::animate (float dt)
 {
     auto* stepsParam = proc.param (pid::slcSteps);
     const int steps = choices::stepsValue (roundToInt (stepsParam->convertFrom0to1 (stepsParam->getValue())));
-    const int step = proc.getCurrentStep();
     if (steps != visibleSteps)
     {
         visibleSteps = steps;
         resized();
     }
-    if (step != currentStep)
+    currentStep = proc.getCurrentStep();
+
+    // step lamps: instant on, slow incandescent afterglow; plus the randomize chase
+    bool changed = false;
+    if (sweep <= 1.0f) sweep += dt / 0.45f;
+    for (int s = 0; s < visibleSteps; ++s)
     {
-        auto old = currentStep;
-        currentStep = step;
-        if (old >= 0 && old < visibleSteps) repaint (columnArea (old).withHeight (rowHeights[0]));
-        if (step >= 0 && step < visibleSteps) repaint (columnArea (step).withHeight (rowHeights[0]));
+        float target = s == currentStep ? 1.0f : 0.0f;
+        if (sweep <= 1.2f)
+        {
+            const float pos = sweep * (float) (visibleSteps + 4) - 2.0f;
+            target = jmax (target, jmax (0.0f, 1.0f - std::abs (pos - (float) s) * 0.5f));
+        }
+        auto& gl = glow[(size_t) s];
+        const float before = gl;
+        gl = target > gl ? approach (gl, target, dt, 0.015f) : approach (gl, target, dt, 0.16f);
+        if (gl < 0.003f) gl = 0.0f;
+        if (std::abs (gl - before) > 1.0e-3f) changed = true;
     }
+    if (changed)
+        repaint (getLocalBounds().withHeight (rowHeights[0] + 4));
 
     // mark pitch offsets that will be snapped to the scale
     const int scale = roundToInt (proc.param (pid::pitScale)->convertFrom0to1 (proc.param (pid::pitScale)->getValue()));
@@ -127,11 +132,11 @@ void StepGrid::paint (Graphics& g)
     for (int row = 0; row < numRows; ++row)
     {
         auto r = rowArea (row).withX (0).withWidth (labelWidth - 6).toFloat();
-        lf->drawStencilText (g, String::fromUTF8 (rowLabels[row].cyr), r.withTrimmedBottom (r.getHeight() * 0.42f),
-                             11.0f, colours::black.withAlpha (0.88f), Justification::bottomLeft, true, 0.3f);
-        g.setFont (lf->grotesk (8.5f));
-        g.setColour (colours::black.withAlpha (0.6f));
-        g.drawText (rowLabels[row].lat, r.withTrimmedTop (r.getHeight() * 0.58f).toNearestInt(), Justification::topLeft);
+        lf->drawStencilText (g, rowLabels[row].main, r.withTrimmedBottom (r.getHeight() * 0.42f),
+                             12.0f, colours::black.withAlpha (0.88f), Justification::bottomLeft, true, 0.3f);
+        g.setFont (lf->grotesk (8.0f));
+        g.setColour (colours::black.withAlpha (0.55f));
+        g.drawText (rowLabels[row].sub, r.withTrimmedTop (r.getHeight() * 0.58f).toNearestInt(), Justification::topLeft);
     }
 
     // group markers every 4 steps + step numbers + current-step lamps
@@ -144,10 +149,9 @@ void StepGrid::paint (Graphics& g)
             g.setColour (colours::ochre.withAlpha (0.8f));
             g.fillRect (head.getX() + 1.0f, head.getBottom() + 1.0f, (float) columnArea (jmin (s + 3, visibleSteps - 1)).getRight() - head.getX() - 3.0f, 2.0f);
         }
-        const bool current = s == currentStep;
         const float lamp = jmin (14.0f, head.getHeight() - 6.0f);
         lf->drawLamp (g, Rectangle<float> (lamp, lamp).withCentre ({ head.getCentreX() + (visibleSteps <= 16 ? 10.0f : 0.0f), head.getCentreY() - (visibleSteps > 16 ? 3.0f : 0.0f) }),
-                      colours::signalRed, current);
+                      colours::signalRed, glow[(size_t) s]);
         if (visibleSteps <= 16)
         {
             g.setFont (lf->stencilFont (12.0f));

@@ -25,6 +25,14 @@ public:
     float getDepth (int macro, int slot) const noexcept { return slots[(size_t) idx (macro, slot)].depth.load(); }
     void clearAll();
 
+    /** Is this parameter driven by any macro slot? */
+    bool isTarget (int paramIndex) const noexcept
+    {
+        for (const auto& s : slots)
+            if (s.target.load (std::memory_order_relaxed) == paramIndex) return true;
+        return false;
+    }
+
     /** Can a parameter be used as a macro target? */
     static bool isAssignable (int paramIndex) noexcept;
 

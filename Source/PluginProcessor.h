@@ -63,6 +63,7 @@ public:
     std::atomic<float> outputLevel[2] { 0.0f, 0.0f };
     std::atomic<int>   activeSteps { 16 };
     int getCurrentStep() const noexcept { return engine.displayStep.load (std::memory_order_relaxed); }
+    float getHeadSpeed() const noexcept { return engine.displaySpeed.load (std::memory_order_relaxed); }
 
     // ---- editor settings (stored in the plugin state)
     std::atomic<int> uiScalePercent { 100 };

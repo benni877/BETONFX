@@ -13,8 +13,13 @@ class PresetManager : public juce::ChangeBroadcaster
 public:
     explicit PresetManager (BetonProcessor& p);
 
-    int numFactory() const noexcept;
+    static constexpr int presetsPerCategory = 20;
+
+    int numFactory() const noexcept;                         // "Init" + 6 categories x 20
     juce::String factoryName (int index) const;
+    juce::String factoryCategory (int index) const;          // empty for "Init"
+    juce::String factoryProgramName (int index) const;       // "Category - Name" (host program list)
+    static juce::StringArray categories();
     void loadFactory (int index);
 
     juce::File userFolder() const;

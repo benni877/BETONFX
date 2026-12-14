@@ -355,7 +355,52 @@ void testStateAndPresets()
 {
     std::printf ("State + presets + randomize\n");
     Rig rig;
-    check (rig.proc->presets.numFactory() >= 10, "at least 10 factory presets", rig.proc->presets.numFactory());
+    check (rig.proc->presets.numFactory() == 121, "Init + 6 categories x 20 factory presets", rig.proc->presets.numFactory());
+    {
+        auto cats = PresetManager::categories();
+        bool ok = cats.size() == 6;
+        for (int c = 0; c < cats.size(); ++c)
+        {
+            int count = 0;
+            for (int i = 0; i < rig.proc->presets.numFactory(); ++i)
+                if (rig.proc->presets.factoryCategory (i) == cats[c]) ++count;
+            ok = ok && count == 20;
+        }
+        check (ok, "each of the 6 categories holds 20 presets");
+    }
+    {
+        // every preset: finite, audible, bounded output; key + scale stay untouched
+        rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 2.0f);
+        bool allOk = true, keyKept = true;
+        juce::String bad;
+        juce::StringArray signatures;
+        for (int i = 0; i < rig.proc->presets.numFactory(); ++i)
+        {
+            rig.proc->selectFactoryPreset (i);
+            if (std::abs (rig.proc->param (pid::pitKey)->convertFrom0to1 (rig.proc->param (pid::pitKey)->getValue()) - 9.0f) > 0.01f
+                || std::abs (rig.proc->param (pid::pitScale)->convertFrom0to1 (rig.proc->param (pid::pitScale)->getValue()) - 2.0f) > 0.01f)
+                keyKept = false;
+            juce::String sig;
+            for (int k = 0; k < pid::numParams; ++k) sig << juce::String (rig.proc->param (k)->getValue(), 3) << ",";
+            signatures.add (sig);
+            auto L = sine (96000, 330.0, rig.sr, 0.3f), R = L;
+            rig.run (L, R);
+            double e = 0.0;
+            for (size_t k = 48000; k < L.size(); ++k) e += (double) L[k] * L[k] + (double) R[k] * R[k];
+            const double rms = std::sqrt (e / 96000.0);
+            if (! allFinite (L, 4.0f) || ! allFinite (R, 4.0f) || rms < 0.01)
+            {
+                allOk = false;
+                bad << rig.proc->presets.factoryProgramName (i) << " (rms " << rms << ") ";
+            }
+        }
+        if (! allOk) std::printf ("    problems: %s\n", bad.toRawUTF8());
+        check (allOk, "all factory presets give finite, audible, bounded output");
+        check (keyKept, "loading factory presets keeps the user's key and scale");
+        const int total = signatures.size();
+        signatures.removeDuplicates (false);
+        check (signatures.size() == total, "all factory presets are different", signatures.size());
+    }
 
     rig.proc->presets.loadFactory (8);
     rig.proc->macros.setSlot (2, 3, pid::revDecay, -0.4f);
@@ -424,10 +469,12 @@ void renderDemos (const juce::File& dir)
     }
 
     struct Demo { int program; const char* file; };
-    const Demo demos[] = { { 0, "00_dry_init" }, { 1, "01_slab_shuffle" }, { 2, "02_crane_ratchet" },
-                           { 3, "03_stairway" }, { 4, "04_half_factory" }, { 5, "05_tape_stop" },
-                           { 6, "06_grain_concrete" }, { 7, "07_launch_pad" }, { 8, "08_signal_minor_detect" },
-                           { 10, "10_steel_stutter" }, { 13, "13_phrygian_yard" } };
+    const Demo demos[] = { { 0, "00_dry_init" }, { 1, "shuffle_slab_shuffle" }, { 7, "shuffle_grid_plan" },
+                           { 21, "melodic_stairway" }, { 22, "melodic_signal_minor" }, { 26, "melodic_arch_line" },
+                           { 41, "rhythm_crane_ratchet" }, { 42, "rhythm_steel_stutter" }, { 46, "rhythm_conveyor" },
+                           { 61, "tape_half_factory" }, { 62, "tape_tape_stop_bar" }, { 67, "tape_brake_test" },
+                           { 81, "texture_grain_concrete" }, { 86, "texture_rust_bloom" },
+                           { 101, "space_launch_pad" }, { 102, "space_metro_echo" }, { 114, "space_frozen_hall" } };
 
     for (const auto& d : demos)
     {

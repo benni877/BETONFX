@@ -7,8 +7,6 @@ using namespace juce;
 
 namespace
 {
-    const char* macroCyr[] = { "\xd0\x9c\xd0\x90\xd0\x9a\xd0\xa0\xd0\x9e 1", "\xd0\x9c\xd0\x90\xd0\x9a\xd0\xa0\xd0\x9e 2",
-                               "\xd0\x9c\xd0\x90\xd0\x9a\xd0\xa0\xd0\x9e 3", "\xd0\x9c\xd0\x90\xd0\x9a\xd0\xa0\xd0\x9e 4" };
 
     /** Builds the target menu, grouped by module. Item id = parameter index + 1. */
     PopupMenu buildTargetMenu()
@@ -49,10 +47,10 @@ MacroPanel::MacroPanel (BetonProcessor& p) : proc (p)
 {
     for (int m = 0; m < 4; ++m)
     {
-        knobs[(size_t) m] = std::make_unique<Knob> (p, pid::macro1 + m, String::fromUTF8 (macroCyr[m]), "MACRO " + String (m + 1));
+        knobs[(size_t) m] = std::make_unique<Knob> (p, pid::macro1 + m, "MACRO " + String (m + 1));
         addAndMakeVisible (*knobs[(size_t) m]);
         auto& b = assignButtons[(size_t) m];
-        b.setButtonText (String::fromUTF8 ("\xd0\x9d\xd0\x90\xd0\x97\xd0\x9d. / ASSIGN"));   // НАЗН.
+        b.setButtonText ("ASSIGN");
         b.onClick = [this, m] { openAssign (m); };
         addAndMakeVisible (b);
     }
@@ -87,7 +85,7 @@ void MacroPanel::paint (Graphics& g)
             if (proc.macros.getTarget (m, s) >= 0) ++used;
         for (int s = 0; s < MacroManager::slotsPerMacro; ++s)
             lf->drawLamp (g, Rectangle<float> (7.0f, 7.0f).withPosition (b.getCentreX() - 16.0f + (float) s * 8.0f, b.getY() - 10.5f),
-                          colours::ochreLight, s < used);
+                          colours::ochreLight, s < used ? 1.0f : 0.0f);
     }
 }
 
@@ -142,7 +140,7 @@ void MacroAssignView::refresh()
     {
         auto& row = rows[(size_t) s];
         const int target = proc.macros.getTarget (macro, s);
-        row.target.setButtonText (target >= 0 ? pid::name (target) : String::fromUTF8 ("\xe2\x80\x94 \xd0\xa6\xd0\x95\xd0\x9b\xd0\xac / TARGET \xe2\x80\x94"));
+        row.target.setButtonText (target >= 0 ? pid::name (target) : String ("- CHOOSE TARGET -"));
         row.depth.setValue (proc.macros.getDepth (macro, s) * 100.0, dontSendNotification);
         row.depth.setEnabled (target >= 0);
         row.clear.setEnabled (target >= 0);
@@ -182,8 +180,7 @@ void MacroAssignView::paint (Graphics& g)
     {
         g.setFont (lf->grotesk (14.0f));
         g.setColour (colours::ochreLight);
-        g.drawText (String::fromUTF8 (macroCyr[macro]) + "  /  MACRO " + String (macro + 1) + "  -  "
-                        + String::fromUTF8 ("\xd0\x9d\xd0\x90\xd0\x97\xd0\x9d\xd0\x90\xd0\xa7\xd0\x95\xd0\x9d\xd0\x98\xd0\x95") + " / ROUTING",
+        g.drawText ("MACRO " + String (macro + 1) + "  -  ROUTING (up to 4 targets, depth -100 .. +100 %)",
                     getLocalBounds().reduced (10).removeFromTop (22), Justification::centredLeft);
     }
 }

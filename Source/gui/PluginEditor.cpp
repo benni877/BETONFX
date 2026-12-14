@@ -8,30 +8,23 @@ using namespace juce;
 
 namespace
 {
-    String U (const char* utf8) { return String::fromUTF8 (utf8); }
     constexpr int W = Textures::baseWidth, H = Textures::baseHeight;
 }
 
 //==============================================================================
-LabeledBox::LabeledBox (const String& c, const String& l, std::unique_ptr<Component> ch)
-    : cyr (c), lat (l), child (std::move (ch))
+LabeledBox::LabeledBox (const String& t, std::unique_ptr<Component> ch)
+    : title (t), child (std::move (ch))
 {
     addAndMakeVisible (*child);
 }
 
-void LabeledBox::resized() { child->setBounds (getLocalBounds().withTrimmedTop (22)); }
+void LabeledBox::resized() { child->setBounds (getLocalBounds().withTrimmedTop (20)); }
 
 void LabeledBox::paint (Graphics& g)
 {
     if (auto* lf = BetonLookAndFeel::of (*this))
-    {
-        auto top = getLocalBounds().toFloat().removeFromTop (21.0f);
-        lf->drawStencilText (g, cyr, top.removeFromLeft (top.getWidth() * 0.55f), 11.0f,
+        lf->drawStencilText (g, title, getLocalBounds().toFloat().removeFromTop (19.0f), 12.0f,
                              colours::black.withAlpha (0.9f), Justification::bottomLeft, true, 0.3f);
-        g.setFont (lf->grotesk (9.0f));
-        g.setColour (colours::black.withAlpha (0.6f));
-        g.drawText (lat, top.toNearestInt(), Justification::bottomRight);
-    }
 }
 
 //==============================================================================
@@ -44,13 +37,9 @@ PresetBox::PresetBox (BetonProcessor& p) : proc (p)
         const int id = getSelectedId();
         if (id <= 0) return;
         if (id < 1000)
-        {
             proc.selectFactoryPreset (id - 1);
-        }
-        else if (juce::isPositiveAndBelow (id - 1000, userFiles.size()))
-        {
+        else if (isPositiveAndBelow (id - 1000, userFiles.size()))
             proc.presets.loadUser (userFiles[id - 1000]);
-        }
         setText (proc.presets.getCurrentName(), dontSendNotification);
     };
 }
@@ -58,16 +47,35 @@ PresetBox::PresetBox (BetonProcessor& p) : proc (p)
 void PresetBox::rebuild()
 {
     clear (dontSendNotification);
-    addSectionHeading (U ("ЗАВОД / FACTORY"));
-    for (int i = 0; i < proc.presets.numFactory(); ++i)
-        addItem (proc.presets.factoryName (i), i + 1);
+    order.clearQuick();
+    auto* root = getRootMenu();
+
+    // "Init" first, then one sub-menu per category
+    root->addItem (1, proc.presets.factoryName (0));
+    order.add (1);
+    for (const auto& cat : PresetManager::categories())
+    {
+        PopupMenu sub;
+        for (int i = 1; i < proc.presets.numFactory(); ++i)
+            if (proc.presets.factoryCategory (i) == cat)
+            {
+                sub.addItem (i + 1, proc.presets.factoryName (i));
+                order.add (i + 1);
+            }
+        root->addSubMenu (cat.toUpperCase(), sub);
+    }
+
     userFiles = proc.presets.userPresets();
     if (! userFiles.isEmpty())
     {
-        addSeparator();
-        addSectionHeading (U ("ПОЛЬЗОВАТЕЛЬ / USER"));
+        PopupMenu sub;
         for (int i = 0; i < userFiles.size(); ++i)
-            addItem (userFiles[i].getFileNameWithoutExtension(), 1000 + i);
+        {
+            sub.addItem (1000 + i, userFiles[i].getFileNameWithoutExtension());
+            order.add (1000 + i);
+        }
+        root->addSeparator();
+        root->addSubMenu ("USER", sub);
     }
     setText (proc.presets.getCurrentName(), dontSendNotification);
 }
@@ -81,34 +89,40 @@ void PresetBox::showPopup()
 void PresetBox::step (int delta)
 {
     rebuild();
-    Array<int> ids;
-    for (int i = 0; i < getNumItems(); ++i)
-        ids.add (getItemId (i));
-    if (ids.isEmpty()) return;
-
-    int cur = -1;
+    if (order.isEmpty()) return;
     const auto name = proc.presets.getCurrentName().upToFirstOccurrenceOf (" *", false, false);
-    for (int i = 0; i < ids.size(); ++i)
-        if (getItemText (i) == name) { cur = i; break; }
-    const int next = cur < 0 ? 0 : (cur + delta + ids.size()) % ids.size();
-    setSelectedId (ids[next], sendNotificationSync);
+    int cur = -1;
+    for (int i = 0; i < order.size(); ++i)
+    {
+        const int id = order[i];
+        const auto itemName = id < 1000 ? proc.presets.factoryName (id - 1) : userFiles[id - 1000].getFileNameWithoutExtension();
+        if (itemName == name) { cur = i; break; }
+    }
+    const int next = cur < 0 ? 0 : (cur + delta + order.size()) % order.size();
+    setSelectedId (order[next], sendNotificationSync);
 }
 
 //==============================================================================
 MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
     : proc (p), setScale (std::move (scaleFn)),
       presetBox (p),
-      vuIn (p.inputLevel, U ("ВХОД"), "INPUT"),
-      vuOut (p.outputLevel, U ("ВЫХОД"), "OUTPUT"),
-      dryWet (p, pid::dryWet, U ("СМЕСЬ"), "DRY / WET"),
-      outGain (p, pid::outGain, U ("УРОВЕНЬ"), "OUTPUT"),
-      slicerPanel (U ("МОДУЛЬ 01  ·  MODULE 01"), U ("НАРЕЗКА / SLICER")),
-      pitchPanel  (U ("МОДУЛЬ 02  ·  MODULE 02"), U ("ВЫСОТА / PITCH")),
-      matrixPanel (U ("МОДУЛЬ 01-02  ·  ПОШАГОВАЯ МАТРИЦА"), U ("МАТРИЦА / STEP MATRIX")),
-      timePanel   (U ("МОДУЛЬ 03  ·  MODULE 03"), U ("ВРЕМЯ / TIME")),
-      grainPanel  (U ("МОДУЛЬ 04  ·  MODULE 04"), U ("ЗЕРНО / GRAIN")),
-      spacePanel  (U ("МОДУЛЬ 05  ·  MODULE 05"), U ("ПРОСТРАНСТВО / SPACE")),
-      macroPanel  (U ("МОДУЛЬ 06"), U ("МАКРО / MACRO"))
+      vuIn (p.inputLevel, "INPUT"),
+      vuOut (p.outputLevel, "OUTPUT"),
+      dryWet (p, pid::dryWet, "DRY / WET"),
+      outGain (p, pid::outGain, "OUTPUT"),
+      powerLamp ("POWER", colours::ochreLight, [] { return 0.85f; }),
+      signalLamp ("SIGNAL", colours::signalRed, [&p]
+      {
+          const float rms = 0.5f * (p.outputLevel[0].load() + p.outputLevel[1].load());
+          return jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (rms, -100.0f) + 48.0f) / 30.0f);
+      }),
+      slicerPanel ("MODULE 01", "SLICER"),
+      pitchPanel  ("MODULE 02", "PITCH"),
+      matrixPanel ("MODULE 01 + 02", "STEP MATRIX"),
+      timePanel   ("MODULE 03", "TIME"),
+      grainPanel  ("MODULE 04", "GRAIN"),
+      spacePanel  ("MODULE 05", "SPACE"),
+      macroPanel  ("MODULE 06", "MACRO")
 {
     setComponentID ("main");
     setOpaque (true);
@@ -117,8 +131,6 @@ MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
     addAndMakeVisible (presetBox);
     for (auto* b : { &prevButton, &nextButton, &saveButton, &deleteButton })
         addAndMakeVisible (*b);
-    saveButton.setButtonText (U ("СОХР. / SAVE"));
-    deleteButton.setButtonText (U ("УДАЛ. / DEL"));
     prevButton.onClick = [this] { presetBox.step (-1); };
     nextButton.onClick = [this] { presetBox.step (1); };
     saveButton.onClick = [this] { savePreset(); };
@@ -133,85 +145,81 @@ MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
     }
     updateScaleKeys();
 
-    addAndMakeVisible (vuIn);
-    addAndMakeVisible (vuOut);
-    addAndMakeVisible (dryWet);
-    addAndMakeVisible (outGain);
+    for (Component* c : { (Component*) &vuIn, (Component*) &vuOut, (Component*) &dryWet, (Component*) &outGain,
+                          (Component*) &powerLamp, (Component*) &signalLamp })
+        addAndMakeVisible (c);
 
     // ---- panels
     for (auto* panel : { &slicerPanel, &pitchPanel, &matrixPanel, &timePanel, &grainPanel, &spacePanel, &macroPanel })
         addAndMakeVisible (*panel);
 
-    const String onLabel;   // the module switches carry ВКЛ / ВЫКЛ on their plate
-    slicerPanel.setBypassSwitch (std::make_unique<Switch> (p, pid::slcOn, onLabel));
-    pitchPanel.setBypassSwitch (std::make_unique<Switch> (p, pid::pitOn, onLabel));
-    timePanel.setBypassSwitch (std::make_unique<Switch> (p, pid::timOn, onLabel));
-    grainPanel.setBypassSwitch (std::make_unique<Switch> (p, pid::grnOn, onLabel));
-    spacePanel.setBypassSwitch (std::make_unique<Switch> (p, pid::spcOn, onLabel));
+    slicerPanel.setBypassSwitch (std::make_unique<Switch> (p, pid::slcOn, String()));
+    pitchPanel.setBypassSwitch (std::make_unique<Switch> (p, pid::pitOn, String()));
+    timePanel.setBypassSwitch (std::make_unique<Switch> (p, pid::timOn, String()));
+    grainPanel.setBypassSwitch (std::make_unique<Switch> (p, pid::grnOn, String()));
+    spacePanel.setBypassSwitch (std::make_unique<Switch> (p, pid::spcOn, String()));
 
     // MODULE 01
-    barsKeys = std::make_unique<ChoiceKeys> (p, pid::slcBars, StringArray { "1", "2", "4" }, U ("ТАКТЫ"), "BARS");
-    stepsKeys = std::make_unique<ChoiceKeys> (p, pid::slcSteps, StringArray { "8", "16", "32" }, U ("ШАГИ"), "STEPS");
-    xfade = std::make_unique<Knob> (p, pid::slcXfade, U ("ПЕРЕХОД"), "XFADE", true);
+    barsKeys = std::make_unique<ChoiceKeys> (p, pid::slcBars, StringArray { "1", "2", "4" }, "BARS");
+    stepsKeys = std::make_unique<ChoiceKeys> (p, pid::slcSteps, StringArray { "8", "16", "32" }, "STEPS");
+    xfade = std::make_unique<Knob> (p, pid::slcXfade, "XFADE", true);
     for (Component* c : { (Component*) barsKeys.get(), (Component*) stepsKeys.get(), (Component*) xfade.get() })
         slicerPanel.addAndMakeVisible (c);
 
     // MODULE 02
-    StringArray keyNames = choices::keys();
-    StringArray scaleNames { U ("Мажор / Major"), U ("Минор / Minor"), U ("Дорийский / Dorian"), U ("Фригийский / Phrygian"),
-                             U ("Гарм. минор / Harm. Minor"), U ("Пентатоника мажор / Penta Maj"),
-                             U ("Пентатоника минор / Penta Min"), U ("Хроматика / Chromatic") };
-    keyBox = std::make_unique<LabeledBox> (U ("ТОНИКА"), "KEY", std::make_unique<ParamCombo> (p, pid::pitKey, keyNames));
-    scaleBox = std::make_unique<LabeledBox> (U ("ЛАД"), "SCALE", std::make_unique<ParamCombo> (p, pid::pitScale, scaleNames));
-    modeSwitch = std::make_unique<Switch> (p, pid::pitMode, U ("ДЕТЕКТ / DETECT"), colours::ochreLight, U ("ДЕТ"), U ("ИНТ"));
-    modeSwitch->setTooltip (U ("Вниз: интервал от тоники · Вверх: распознавание высоты\nDown: snap offsets as intervals · Up: detect source pitch and snap the result"));
+    StringArray scaleNames { "Major", "Minor", "Dorian", "Phrygian", "Harmonic Minor",
+                             "Pentatonic Major", "Pentatonic Minor", "Chromatic" };
+    keyBox = std::make_unique<LabeledBox> ("KEY", std::make_unique<ParamCombo> (p, pid::pitKey, choices::keys()));
+    scaleBox = std::make_unique<LabeledBox> ("SCALE", std::make_unique<ParamCombo> (p, pid::pitScale, scaleNames));
+    modeSwitch = std::make_unique<Switch> (p, pid::pitMode, "DETECT", "SNAP MODE", colours::ochreLight, "DET", "INT");
+    modeSwitch->setTooltip ("Down (INT): offsets snap as intervals from the key.\nUp (DET): the source pitch is detected and the result lands exactly on a note of the key.");
     for (Component* c : { (Component*) keyBox.get(), (Component*) scaleBox.get(), (Component*) modeSwitch.get() })
         pitchPanel.addAndMakeVisible (c);
 
     // MATRIX
     grid = std::make_unique<StepGrid> (p);
     matrixPanel.addAndMakeVisible (*grid);
-    randomButton.setButtonText (U ("СЛУЧАЙ / RANDOM"));
     randomButton.getProperties().set ("style", "red");
-    randomButton.onClick = [this] { proc.randomize(); };
-    randomButton.setTooltip (U ("Würfelt Slices, Reverse, Repeats und Tonhöhen – immer in der gewählten Tonart"));
+    randomButton.onClick = [this] { proc.randomize(); grid->startSweep(); };
+    randomButton.setTooltip ("Rolls slices, reverse, repeats and pitches - always in the selected key.");
     matrixPanel.addAndMakeVisible (randomButton);
-    rndAmount = std::make_unique<Knob> (p, pid::rndAmount, U ("СИЛА"), "AMOUNT", true);
+    rndAmount = std::make_unique<Knob> (p, pid::rndAmount, "AMOUNT", true);
     matrixPanel.addAndMakeVisible (*rndAmount);
 
     // MODULE 03
-    halfSwitch = std::make_unique<Switch> (p, pid::timHalf, U ("ПОЛТЕМПА / HALF"), colours::ochreLight);
-    lockSwitch = std::make_unique<Switch> (p, pid::timLock, U ("ФИКС. ТОН / LOCK"), colours::ochreLight);
-    stretch = std::make_unique<Knob> (p, pid::timStretch, U ("РАСТЯЖЕНИЕ"), "STRETCH");
-    tapeButton = std::make_unique<MomentaryButton> (p, pid::timStop, U ("СТОП / TAPE STOP"));
-    stopDur = std::make_unique<Knob> (p, pid::timStopDur, U ("ДЛИТЕЛЬН."), "STOP TIME");
-    for (Component* c : { (Component*) halfSwitch.get(), (Component*) lockSwitch.get(), (Component*) stretch.get(),
-                          (Component*) tapeButton.get(), (Component*) stopDur.get() })
+    deck = std::make_unique<TapeDeck> (p);
+    halfSwitch = std::make_unique<Switch> (p, pid::timHalf, "HALF", "HALF-TIME", colours::ochreLight);
+    lockSwitch = std::make_unique<Switch> (p, pid::timLock, "LOCK", "KEEP PITCH", colours::ochreLight);
+    stretch = std::make_unique<Knob> (p, pid::timStretch, "STRETCH");
+    tapeButton = std::make_unique<MomentaryButton> (p, pid::timStop, "TAPE STOP");
+    stopDur = std::make_unique<Knob> (p, pid::timStopDur, "STOP TIME");
+    for (Component* c : { (Component*) deck.get(), (Component*) halfSwitch.get(), (Component*) lockSwitch.get(),
+                          (Component*) stretch.get(), (Component*) tapeButton.get(), (Component*) stopDur.get() })
         timePanel.addAndMakeVisible (c);
 
     // MODULE 04
-    grnSize    = std::make_unique<Knob> (p, pid::grnSize, U ("РАЗМЕР"), "SIZE");
-    grnDensity = std::make_unique<Knob> (p, pid::grnDensity, U ("ПЛОТНОСТЬ"), "DENSITY");
-    grnPosJit  = std::make_unique<Knob> (p, pid::grnPosJit, U ("РАЗБРОС"), "POS JITTER");
-    grnMix     = std::make_unique<Knob> (p, pid::grnMix, U ("СМЕСЬ"), "MIX");
-    grnPitJit  = std::make_unique<Knob> (p, pid::grnPitJit, U ("ТОН"), "PITCH JITTER");
-    grnSpread  = std::make_unique<Knob> (p, pid::grnSpread, U ("ШИРИНА"), "SPREAD");
-    grnQuant   = std::make_unique<Switch> (p, pid::grnQuant, U ("ЛАД / QUANT"), colours::ochreLight);
+    grnSize    = std::make_unique<Knob> (p, pid::grnSize, "SIZE");
+    grnDensity = std::make_unique<Knob> (p, pid::grnDensity, "DENSITY");
+    grnPosJit  = std::make_unique<Knob> (p, pid::grnPosJit, "SCATTER");
+    grnMix     = std::make_unique<Knob> (p, pid::grnMix, "MIX");
+    grnPitJit  = std::make_unique<Knob> (p, pid::grnPitJit, "PITCH JIT");
+    grnSpread  = std::make_unique<Knob> (p, pid::grnSpread, "SPREAD");
+    grnQuant   = std::make_unique<Switch> (p, pid::grnQuant, "QUANT", "IN SCALE", colours::ochreLight);
     for (Component* c : { (Component*) grnSize.get(), (Component*) grnDensity.get(), (Component*) grnPosJit.get(),
                           (Component*) grnMix.get(), (Component*) grnPitJit.get(), (Component*) grnSpread.get(),
                           (Component*) grnQuant.get() })
         grainPanel.addAndMakeVisible (c);
 
     // MODULE 05
-    revSize  = std::make_unique<Knob> (p, pid::revSize, U ("РАЗМЕР"), "SIZE");
-    revDecay = std::make_unique<Knob> (p, pid::revDecay, U ("ЗАТУХАНИЕ"), "DECAY");
-    revDamp  = std::make_unique<Knob> (p, pid::revDamp, U ("ДЕМПФ."), "DAMPING");
-    revMix   = std::make_unique<Knob> (p, pid::revMix, U ("ХОЛЛ"), "REVERB MIX");
-    revFreeze = std::make_unique<Switch> (p, pid::revFreeze, U ("ЗАМОРОЗКА"), colours::ochreLight);
-    dlyTime  = std::make_unique<Knob> (p, pid::dlyTime, U ("ВРЕМЯ"), "TIME");
-    dlyFb    = std::make_unique<Knob> (p, pid::dlyFb, U ("ОБР. СВЯЗЬ"), "FEEDBACK");
-    dlyMix   = std::make_unique<Knob> (p, pid::dlyMix, U ("ЭХО"), "DELAY MIX");
-    dlyPP    = std::make_unique<Switch> (p, pid::dlyPP, U ("ПИНГ-ПОНГ"), colours::ochreLight);
+    revSize   = std::make_unique<Knob> (p, pid::revSize, "SIZE");
+    revDecay  = std::make_unique<Knob> (p, pid::revDecay, "DECAY");
+    revDamp   = std::make_unique<Knob> (p, pid::revDamp, "DAMPING");
+    revMix    = std::make_unique<Knob> (p, pid::revMix, "MIX");
+    revFreeze = std::make_unique<Switch> (p, pid::revFreeze, "FREEZE", "HOLD TAIL", colours::ochreLight);
+    dlyTime   = std::make_unique<Knob> (p, pid::dlyTime, "TIME");
+    dlyFb     = std::make_unique<Knob> (p, pid::dlyFb, "FEEDBACK");
+    dlyMix    = std::make_unique<Knob> (p, pid::dlyMix, "MIX");
+    dlyPP     = std::make_unique<Switch> (p, pid::dlyPP, "PING-PONG", "STEREO", colours::ochreLight);
     for (Component* c : { (Component*) revSize.get(), (Component*) revDecay.get(), (Component*) revDamp.get(),
                           (Component*) revMix.get(), (Component*) revFreeze.get(), (Component*) dlyTime.get(),
                           (Component*) dlyFb.get(), (Component*) dlyMix.get(), (Component*) dlyPP.get() })
@@ -223,11 +231,33 @@ MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
 
     proc.presets.addChangeListener (this);
     setSize (W, H);
+
+    collectAnimated (*this);
+    lastTick = Time::getMillisecondCounterHiRes();
+    startTimerHz (60);
 }
 
 MainView::~MainView()
 {
+    stopTimer();
     proc.presets.removeChangeListener (this);
+}
+
+void MainView::collectAnimated (Component& c)
+{
+    if (auto* a = dynamic_cast<Animated*> (&c))
+        animated.push_back (a);
+    for (auto* child : c.getChildren())
+        collectAnimated (*child);
+}
+
+void MainView::timerCallback()
+{
+    const double now = Time::getMillisecondCounterHiRes();
+    const float dt = (float) jlimit (0.001, 0.1, (now - lastTick) * 0.001);
+    lastTick = now;
+    for (auto* a : animated)
+        a->animate (dt);
 }
 
 void MainView::changeListenerCallback (ChangeBroadcaster*)
@@ -245,10 +275,10 @@ void MainView::updateScaleKeys()
 
 void MainView::savePreset()
 {
-    auto* w = new AlertWindow (U ("СОХРАНИТЬ ПРЕСЕТ / SAVE PRESET"), U ("Имя / Name:"), MessageBoxIconType::NoIcon, this);
+    auto* w = new AlertWindow ("SAVE PRESET", "Name:", MessageBoxIconType::NoIcon, this);
     w->addTextEditor ("name", proc.presets.getCurrentName().upToFirstOccurrenceOf (" *", false, false));
-    w->addButton (U ("СОХРАНИТЬ / SAVE"), 1, KeyPress (KeyPress::returnKey));
-    w->addButton (U ("ОТМЕНА / CANCEL"), 0, KeyPress (KeyPress::escapeKey));
+    w->addButton ("SAVE", 1, KeyPress (KeyPress::returnKey));
+    w->addButton ("CANCEL", 0, KeyPress (KeyPress::escapeKey));
     w->enterModalState (true, ModalCallbackFunction::create ([this, w] (int result)
     {
         if (result == 1)
@@ -256,7 +286,7 @@ void MainView::savePreset()
             const auto name = w->getTextEditorContents ("name");
             if (! proc.presets.saveUser (name))
                 AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "BETONFX",
-                                                  U ("Speichern fehlgeschlagen / Save failed:\n") + proc.presets.userFolder().getFullPathName());
+                                                  "Could not save the preset in:\n" + proc.presets.userFolder().getFullPathName());
             presetBox.rebuild();
         }
     }), true);
@@ -268,12 +298,11 @@ void MainView::deletePreset()
     const auto file = proc.presets.userFolder().getChildFile (File::createLegalFileName (name) + PresetManager::fileExtension);
     if (! file.existsAsFile())
     {
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "BETONFX",
-                                          U ("Nur Benutzer-Presets können gelöscht werden.\nOnly user presets can be deleted."));
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "BETONFX", "Only user presets can be deleted.");
         return;
     }
-    AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, U ("УДАЛИТЬ / DELETE"),
-                                  U ("Preset löschen / Delete preset?\n") + name, U ("УДАЛИТЬ / DELETE"), U ("ОТМЕНА / CANCEL"), this,
+    AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "DELETE PRESET",
+                                  "Delete this preset?\n" + name, "DELETE", "CANCEL", this,
                                   ModalCallbackFunction::create ([this, file] (int result)
                                   {
                                       if (result == 1 && proc.presets.deleteUser (file))
@@ -291,14 +320,16 @@ void MainView::resized()
     presetBox.setBounds (356, 42, 420, 32);
     prevButton.setBounds (356, 82, 34, 28);
     nextButton.setBounds (394, 82, 34, 28);
-    saveButton.setBounds (436, 82, 104, 28);
-    deleteButton.setBounds (544, 82, 96, 28);
+    saveButton.setBounds (436, 82, 96, 28);
+    deleteButton.setBounds (536, 82, 104, 28);
     for (int i = 0; i < 3; ++i)
         scaleKeys[i].setBounds (652 + i * 42, 82, 40, 28);
     vuIn.setBounds (786, 14, 152, 116);
     vuOut.setBounds (946, 14, 152, 116);
     dryWet.setBounds (1104, 16, 80, 112);
     outGain.setBounds (1184, 16, 80, 112);
+    powerLamp.setBounds (262, 20, 36, 34);
+    signalLamp.setBounds (300, 20, 36, 34);
 
     // ---- panels
     slicerPanel.setBounds (16, 142, 270, 164);
@@ -319,8 +350,7 @@ void MainView::resized()
     }
     {   // MODULE 02
         auto r = pitchPanel.getContentArea();
-        auto right = r.removeFromRight (86);
-        modeSwitch->setBounds (right);
+        modeSwitch->setBounds (r.removeFromRight (86));
         r.removeFromRight (8);
         auto top = r.removeFromTop (r.getHeight() / 2);
         keyBox->setBounds (top.reduced (0, 1).withWidth (90));
@@ -331,15 +361,17 @@ void MainView::resized()
         randomButton.setBounds (matrixPanel.getWidth() - 302, 10, 170, 38);
         rndAmount->setBounds (matrixPanel.getWidth() - 124, 2, 80, 58);
     }
-    {   // MODULE 03
+    {   // MODULE 03: tape window, controls, tape stop
         auto r = timePanel.getContentArea();
-        auto row1 = r.removeFromTop (r.getHeight() / 2);
-        halfSwitch->setBounds (row1.removeFromLeft (84));
-        lockSwitch->setBounds (row1.removeFromLeft (84));
-        stretch->setBounds (row1);
-        auto row2 = r;
-        stopDur->setBounds (row2.removeFromRight (88));
-        tapeButton->setBounds (row2.withSizeKeepingCentre (row2.getWidth() - 12, 46).translated (0, -10));
+        deck->setBounds (r.removeFromTop (74));
+        r.removeFromTop (4);
+        auto row = r.removeFromTop (98);
+        const int w = row.getWidth() / 4;
+        halfSwitch->setBounds (row.removeFromLeft (w));
+        lockSwitch->setBounds (row.removeFromLeft (w));
+        stretch->setBounds (row.removeFromLeft (w));
+        stopDur->setBounds (row);
+        tapeButton->setBounds (r.reduced (2, 3));
     }
     {   // MODULE 04
         auto r = grainPanel.getContentArea();
@@ -357,8 +389,8 @@ void MainView::resized()
         auto r = spacePanel.getContentArea();
         auto row1 = r.removeFromTop (r.getHeight() / 2);
         spacePanel.clearCaptions();
-        spacePanel.addCaption (row1.removeFromTop (12), U ("РЕВЕРБЕРАЦИЯ / REVERB"));
-        spacePanel.addCaption (r.removeFromTop (12), U ("ЗАДЕРЖКА / DELAY"));
+        spacePanel.addCaption (row1.removeFromTop (12), "REVERB");
+        spacePanel.addCaption (r.removeFromTop (12), "DELAY");
         const int w = 70;
         revSize->setBounds (row1.removeFromLeft (w));
         revDecay->setBounds (row1.removeFromLeft (w));
@@ -381,37 +413,52 @@ void MainView::paint (Graphics& g)
 
     Textures::drawRegion (g, lf->textures().wall(), getLocalBounds().toFloat(), getLocalBounds().toFloat());
 
-    // ---- logo block: black painted field with stencil lettering
+    // daylight from the top left, darker corners
+    {
+        ColourGradient light (Colours::white.withAlpha (0.10f), 120.0f, 0.0f, Colours::white.withAlpha (0.0f), 900.0f, 600.0f, true);
+        g.setGradientFill (light);
+        g.fillRect (getLocalBounds());
+        ColourGradient vignette (Colours::transparentBlack, (float) W * 0.45f, (float) H * 0.4f,
+                                 Colours::black.withAlpha (0.28f), (float) W * 1.05f, (float) H * 1.1f, true);
+        g.setGradientFill (vignette);
+        g.fillRect (getLocalBounds());
+    }
+
+    // ---- logo block: black painted steel plate with stencil lettering
     auto logo = Rectangle<float> (16.0f, 14.0f, 326.0f, 116.0f);
-    g.setColour (Colours::black.withAlpha (0.35f));
-    g.fillRect (logo.translated (2.0f, 3.0f));
-    g.setColour (Colour (0xff171615));
+    DropShadow (Colours::black.withAlpha (0.55f), 8, { 2, 4 }).drawForRectangle (g, logo.toNearestInt());
+    ColourGradient lg (Colour (0xff22211f), logo.getX(), logo.getY(), Colour (0xff0f0e0d), logo.getX(), logo.getBottom(), false);
+    g.setGradientFill (lg);
     g.fillRect (logo);
     g.setFillType (FillType (lf->textures().grime(), AffineTransform::scale (0.8f)));
-    g.setOpacity (0.18f);
+    g.setOpacity (0.16f);
     g.fillRect (logo);
     g.setOpacity (1.0f);
-    lf->drawStencilText (g, "BETONFX", logo.withTrimmedBottom (38.0f).reduced (14.0f, 4.0f), 60.0f,
+    g.setColour (Colours::white.withAlpha (0.08f));
+    g.fillRect (logo.getX(), logo.getY(), logo.getWidth(), 1.0f);
+    lf->drawStencilText (g, "BETONFX", Rectangle<float> (logo.getX() + 14.0f, logo.getY() + 30.0f, logo.getWidth() - 28.0f, 52.0f), 58.0f,
                          colours::paint, Justification::centredLeft, false, 0.3f, true);
-    auto band = logo.removeFromBottom (34.0f).reduced (8.0f, 6.0f);
+    auto band = logo.removeFromBottom (32.0f).reduced (8.0f, 5.0f);
     g.setColour (colours::signalRed);
     g.fillRect (band);
+    g.setColour (Colours::white.withAlpha (0.12f));
+    g.fillRect (band.getX(), band.getY(), band.getWidth(), 1.0f);
     g.setFont (lf->grotesk (11.0f));
     g.setColour (colours::paint);
-    g.drawFittedText (U ("ПРЕОБРАЗОВАТЕЛЬ МЕЛОДИЙ  ·  MELODY TRANSFORMER"), band.reduced (6.0f, 0.0f).toNearestInt(), Justification::centredLeft, 1, 0.7f);
-    g.setColour (colours::ochreLight);
+    g.drawFittedText ("MELODY TRANSFORMER", band.reduced (8.0f, 0.0f).toNearestInt(), Justification::centredLeft, 1, 0.7f);
     g.setFont (lf->stencilFont (11.0f));
-    g.drawText ("SERIES 1", Rectangle<float> (logo.getRight() - 84.0f, logo.getY() + 8.0f, 70.0f, 14.0f).toNearestInt(), Justification::centredRight);
+    g.drawText ("SERIES 1", band.reduced (8.0f, 0.0f).toNearestInt(), Justification::centredRight);
+    for (auto pt : { Point<float> (logo.getX() + 7.0f, logo.getY() + 7.0f), Point<float> (logo.getRight() - 7.0f, logo.getY() + 7.0f) })
+        lf->drawRivet (g, pt, 2.4f);
 
     // ---- painted labels on the wall
-    lf->drawStencilText (g, U ("ПРЕСЕТ"), { 356.0f, 16.0f, 120.0f, 22.0f }, 15.0f, colours::black.withAlpha (0.88f),
+    lf->drawStencilText (g, "PRESET", { 356.0f, 14.0f, 140.0f, 24.0f }, 17.0f, colours::black.withAlpha (0.88f),
                          Justification::bottomLeft, true, 0.35f);
-    g.setFont (lf->grotesk (10.0f));
-    g.setColour (colours::black.withAlpha (0.65f));
-    g.drawText ("PRESET", Rectangle<int> (436, 20, 80, 18), Justification::bottomLeft);
-    g.drawText (U ("МАСШТАБ / SIZE"), Rectangle<int> (652, 112, 124, 14), Justification::centredLeft);
+    g.setFont (lf->grotesk (9.5f));
+    g.setColour (colours::black.withAlpha (0.6f));
+    g.drawText ("UI SIZE", Rectangle<int> (652, 112, 124, 14), Justification::centredLeft);
 
-    // red hazard stripe along the bottom edge (industrial marking)
+    // ochre / black hazard stripe along the bottom edge
     auto stripe = Rectangle<float> (16.0f, (float) H - 10.0f, (float) W - 32.0f, 5.0f);
     {
         Graphics::ScopedSaveState s (g);
@@ -425,8 +472,10 @@ void MainView::paint (Graphics& g)
             p.addQuadrilateral (x, stripe.getBottom(), x + 8.0f, stripe.getBottom(), x + 13.0f, stripe.getY(), x + 5.0f, stripe.getY());
             g.fillPath (p);
         }
+        g.setFillType (FillType (lf->textures().grime(), AffineTransform()));
+        g.setOpacity (0.45f);
+        g.fillRect (stripe);
     }
-
 }
 } // namespace gui
 

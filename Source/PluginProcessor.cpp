@@ -340,7 +340,7 @@ void BetonProcessor::selectFactoryPreset (int index)
     presets.loadFactory (index);
     updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
-const juce::String BetonProcessor::getProgramName (int index) { return presets.factoryName (index); }
+const juce::String BetonProcessor::getProgramName (int index) { return presets.factoryProgramName (index); }
 
 void BetonProcessor::getStateInformation (juce::MemoryBlock& destData)
 {

@@ -19,8 +19,8 @@ namespace colours
 }
 
 /** Fonts (SIL Open Font License, embedded):
-    - Russo One: constructivist grotesque with Cyrillic, used for all labels
-    - Black Ops One: stencil, used for the logo and Latin numerals */
+    - Russo One: constructivist grotesque, used for all labels (stencil bridges cut at runtime)
+    - Black Ops One: stencil, used for the logo and numerals */
 class BetonLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -40,9 +40,10 @@ public:
                           bool cut = true, float wear = 0.35f, bool useStencilFont = false) const;
     void drawScrew (juce::Graphics& g, juce::Point<float> c, float r, float angle) const;
     void drawRivet (juce::Graphics& g, juce::Point<float> c, float r) const;
-    void drawLamp (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour on, bool lit) const;
+    void drawLamp (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour on, float brightness) const;
     void drawRecess (juce::Graphics& g, juce::Rectangle<float> r, float depth) const;
     void drawRaised (juce::Graphics& g, juce::Rectangle<float> r, float height) const;
+    void drawMetal (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour base) const;
     void drawNameplate (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& small,
                         const juce::String& title) const;
 

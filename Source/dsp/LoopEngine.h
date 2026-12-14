@@ -236,10 +236,12 @@ public:
             outR[i] = r;
             ++now;
         }
+        displaySpeed.store ((float) (main.dir * main.speed * (main.target > 0.0f ? 1.0 : 0.0)), std::memory_order_relaxed);
         return numEvents;
     }
 
     std::atomic<int> displayStep { 0 };
+    std::atomic<float> displaySpeed { 1.0f };   // signed read speed (reverse < 0), for the GUI reels
     bool tapeActive() const noexcept { return tape.active; }
 
 private:

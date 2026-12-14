@@ -95,7 +95,7 @@ void BetonLookAndFeel::drawStencilText (Graphics& g, const String& text, Rectang
 
     if (cut && ! useStencilFont)
     {
-        // stencil bridges: a vertical gap through every closed counter (O, А, Р, В, Д ...)
+        // stencil bridges: a vertical gap through every closed counter (O, A, R, P, B, D, 0, 8 ...)
         Path clip;
         clip.addRectangle (area.expanded (height));
         const float bridge = jmax (0.8f, height * 0.085f);
@@ -134,115 +134,132 @@ void BetonLookAndFeel::drawStencilText (Graphics& g, const String& text, Rectang
 
 void BetonLookAndFeel::drawScrew (Graphics& g, Point<float> c, float r, float angle) const
 {
+    // countersink in the surface
     g.setColour (Colours::black.withAlpha (0.35f));
-    g.fillEllipse (c.x - r + 0.8f, c.y - r + 1.2f, r * 2.0f, r * 2.0f);
-    ColourGradient cg (Colour (0xffd2d0c8), c.x - r * 0.6f, c.y - r * 0.6f, Colour (0xff5d5b56), c.x + r, c.y + r, true);
+    g.fillEllipse (c.x - r * 1.25f, c.y - r * 1.2f, r * 2.5f, r * 2.5f);
+    g.setColour (Colours::white.withAlpha (0.18f));
+    g.drawEllipse (c.x - r * 1.25f, c.y - r * 1.15f, r * 2.5f, r * 2.5f, 0.6f);
+    // polished steel head
+    ColourGradient cg (Colour (0xffe6e4dc), c.x - r * 0.6f, c.y - r * 0.7f, Colour (0xff55534e), c.x + r * 0.8f, c.y + r, true);
+    cg.addColour (0.5, Colour (0xffa19f98));
     g.setGradientFill (cg);
     g.fillEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
-    g.setColour (Colours::black.withAlpha (0.45f));
-    g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 0.6f);
-    // slot
+    g.setColour (Colours::black.withAlpha (0.5f));
+    g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 0.5f);
+    // slot with a lit lower edge
     Path slot;
-    slot.addRectangle (-r * 0.85f, -r * 0.14f, r * 1.7f, r * 0.28f);
+    slot.addRectangle (-r * 0.82f, -r * 0.13f, r * 1.64f, r * 0.26f);
     slot.applyTransform (AffineTransform::rotation (angle).translated (c));
-    g.setColour (Colour (0xff23221f));
+    g.setColour (Colour (0xff1e1d1b));
     g.fillPath (slot);
+    g.setColour (Colours::white.withAlpha (0.25f));
+    g.strokePath (slot, PathStrokeType (0.4f), AffineTransform::translation (0.0f, 0.4f));
 }
 
 void BetonLookAndFeel::drawRivet (Graphics& g, Point<float> c, float r) const
 {
     g.setColour (Colours::black.withAlpha (0.3f));
     g.fillEllipse (c.x - r + 0.5f, c.y - r + 0.8f, r * 2.0f, r * 2.0f);
-    ColourGradient cg (Colour (0xffe2e0d8), c.x - r * 0.5f, c.y - r * 0.5f, Colour (0xff77746e), c.x + r, c.y + r, true);
+    ColourGradient cg (Colour (0xfff0eee6), c.x - r * 0.5f, c.y - r * 0.5f, Colour (0xff6f6c66), c.x + r, c.y + r, true);
     g.setGradientFill (cg);
     g.fillEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
 }
 
-void BetonLookAndFeel::drawLamp (Graphics& g, Rectangle<float> r, Colour on, bool lit) const
+void BetonLookAndFeel::drawLamp (Graphics& g, Rectangle<float> r, Colour on, float brightness) const
 {
-    // square steel bezel, round lens
-    g.setColour (Colour (0xff1a1918));
-    g.fillRect (r);
-    g.setColour (Colour (0xff57554f));
-    g.drawRect (r, 1.0f);
+    const float b = jlimit (0.0f, 1.0f, brightness);
     auto lens = r.reduced (r.getWidth() * 0.2f);
-    if (lit)
+
+    // glow spilling onto the surroundings
+    if (b > 0.01f)
     {
-        g.setColour (on.withAlpha (0.35f));
-        g.fillEllipse (lens.expanded (lens.getWidth() * 0.25f));
-        ColourGradient cg (on.brighter (0.9f), lens.getCentreX() - lens.getWidth() * 0.15f, lens.getCentreY() - lens.getHeight() * 0.2f,
-                           on.darker (0.2f), lens.getRight(), lens.getBottom(), true);
-        g.setGradientFill (cg);
+        const auto c = lens.getCentre();
+        const float gr = lens.getWidth() * 1.9f;
+        ColourGradient bloom (on.withAlpha (0.38f * b), c.x, c.y, on.withAlpha (0.0f), c.x + gr, c.y, true);
+        g.setGradientFill (bloom);
+        g.fillEllipse (c.x - gr, c.y - gr, gr * 2.0f, gr * 2.0f);
     }
-    else
-    {
-        ColourGradient cg (on.darker (2.2f).withMultipliedSaturation (0.6f), lens.getCentreX(), lens.getY(),
-                           Colour (0xff120f0e), lens.getRight(), lens.getBottom(), true);
-        g.setGradientFill (cg);
-    }
+
+    // square steel bezel
+    ColourGradient bz (Colour (0xff4c4a45), r.getX(), r.getY(), Colour (0xff121110), r.getX(), r.getBottom(), false);
+    g.setGradientFill (bz);
+    g.fillRect (r);
+    g.setColour (Colours::black);
+    g.drawRect (r, 0.8f);
+
+    // lens: dark glass blended into lit glass by brightness
+    const Colour dark = on.darker (2.4f).withMultipliedSaturation (0.55f);
+    const Colour mid = dark.interpolatedWith (on, b);
+    const Colour hot = dark.interpolatedWith (on.brighter (1.0f), b);
+    ColourGradient cg (hot, lens.getCentreX() - lens.getWidth() * 0.15f, lens.getCentreY() - lens.getHeight() * 0.2f,
+                       mid.darker (0.4f), lens.getRight(), lens.getBottom(), true);
+    g.setGradientFill (cg);
     g.fillEllipse (lens);
-    g.setColour (Colours::white.withAlpha (lit ? 0.55f : 0.18f));
+    if (b > 0.5f)
+    {
+        // hot filament core
+        g.setColour (Colours::white.withAlpha ((b - 0.5f) * 0.7f));
+        g.fillEllipse (lens.reduced (lens.getWidth() * 0.34f));
+    }
+    g.setColour (Colours::black.withAlpha (0.6f));
+    g.drawEllipse (lens, 0.6f);
+    g.setColour (Colours::white.withAlpha (0.22f + 0.3f * b));
     g.fillEllipse (lens.getX() + lens.getWidth() * 0.22f, lens.getY() + lens.getHeight() * 0.15f,
                    lens.getWidth() * 0.28f, lens.getHeight() * 0.2f);
 }
 
 void BetonLookAndFeel::drawRecess (Graphics& g, Rectangle<float> r, float d) const
 {
-    // inner shadow top/left, light lip bottom/right: a block set into the wall
-    for (int i = 0; i < (int) d; ++i)
-    {
-        const float a = 0.42f * (1.0f - (float) i / d);
-        g.setColour (Colours::black.withAlpha (a));
-        g.fillRect (r.getX() + (float) i, r.getY() + (float) i, r.getWidth() - (float) i, 1.0f);
-        g.fillRect (r.getX() + (float) i, r.getY() + (float) i, 1.0f, r.getHeight() - (float) i);
-    }
-    g.setColour (Colours::white.withAlpha (0.22f));
-    g.fillRect (r.getX() + 1.0f, r.getBottom() - 1.0f, r.getWidth() - 1.0f, 1.0f);
-    g.fillRect (r.getRight() - 1.0f, r.getY() + 1.0f, 1.0f, r.getHeight() - 1.0f);
-    g.setColour (Colours::black.withAlpha (0.65f));
+    // a block set into the wall: soft ambient occlusion on the top/left inner edges,
+    // a lit lip at the bottom/right
+    ColourGradient top (Colours::black.withAlpha (0.48f), r.getX(), r.getY(), Colours::transparentBlack, r.getX(), r.getY() + d * 1.6f, false);
+    g.setGradientFill (top);
+    g.fillRect (r.withHeight (d * 1.6f));
+    ColourGradient left (Colours::black.withAlpha (0.36f), r.getX(), r.getY(), Colours::transparentBlack, r.getX() + d * 1.3f, r.getY(), false);
+    g.setGradientFill (left);
+    g.fillRect (r.withWidth (d * 1.3f));
+    ColourGradient bottom (Colours::white.withAlpha (0.14f), r.getX(), r.getBottom(), Colours::transparentWhite, r.getX(), r.getBottom() - d * 0.7f, false);
+    g.setGradientFill (bottom);
+    g.fillRect (r.withTrimmedTop (r.getHeight() - d * 0.7f));
+    ColourGradient right (Colours::white.withAlpha (0.10f), r.getRight(), r.getY(), Colours::transparentWhite, r.getRight() - d * 0.6f, r.getY(), false);
+    g.setGradientFill (right);
+    g.fillRect (r.withTrimmedLeft (r.getWidth() - d * 0.6f));
+    g.setColour (Colours::black.withAlpha (0.7f));
     g.drawRect (r, 1.0f);
 }
 
 void BetonLookAndFeel::drawRaised (Graphics& g, Rectangle<float> r, float h) const
 {
-    g.setColour (Colours::black.withAlpha (0.35f));
-    g.fillRect (r.translated (h * 0.6f, h).expanded (0.5f));
-    g.setColour (Colours::white.withAlpha (0.25f));
-    g.fillRect (r.getX(), r.getY(), r.getWidth(), 1.0f);
-    g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
+    DropShadow (Colours::black.withAlpha (0.45f), (int) (h * 2.5f), { (int) (h * 0.5f), (int) h }).drawForRectangle (g, r.toNearestInt());
+}
+
+void BetonLookAndFeel::drawMetal (Graphics& g, Rectangle<float> r, Colour base) const
+{
+    // polished metal: smooth vertical tone with a soft specular band, no brushing lines
+    ColourGradient cg (base.brighter (0.35f), r.getX(), r.getY(), base.darker (0.45f), r.getX(), r.getBottom(), false);
+    cg.addColour (0.18, base.brighter (0.55f));
+    cg.addColour (0.42, base);
+    cg.addColour (0.62, base.darker (0.12f));
+    cg.addColour (0.80, base.brighter (0.12f));
+    g.setGradientFill (cg);
+    g.fillRect (r);
+    // diagonal sheen
+    ColourGradient sheen (Colours::white.withAlpha (0.0f), r.getX(), r.getY(),
+                          Colours::white.withAlpha (0.0f), r.getRight(), r.getBottom(), false);
+    sheen.addColour (0.32, Colours::white.withAlpha (0.0f));
+    sheen.addColour (0.40, Colours::white.withAlpha (0.22f));
+    sheen.addColour (0.50, Colours::white.withAlpha (0.0f));
+    g.setGradientFill (sheen);
+    g.fillRect (r);
 }
 
 void BetonLookAndFeel::drawNameplate (Graphics& g, Rectangle<float> r, const String& small, const String& title) const
 {
-    // shadow
-    g.setColour (Colours::black.withAlpha (0.4f));
-    g.fillRect (r.translated (1.5f, 2.0f));
-    // aged aluminium with brushing
-    ColourGradient cg (Colour (0xffc9c7bd), r.getX(), r.getY(), Colour (0xff8e8c84), r.getX(), r.getBottom(), false);
-    cg.addColour (0.45, Colour (0xffb5b3aa));
-    g.setGradientFill (cg);
-    g.fillRect (r);
-    {
-        Graphics::ScopedSaveState s (g);
-        g.reduceClipRegion (r.toNearestInt());
-        Random rng ((int64) (r.getX() * 31 + r.getY()));
-        for (float y = r.getY(); y < r.getBottom(); y += 1.0f)
-        {
-            g.setColour ((rng.nextBool() ? Colours::white : Colours::black).withAlpha (0.03f + rng.nextFloat() * 0.04f));
-            g.fillRect (r.getX(), y, r.getWidth(), 0.6f);
-        }
-        // corrosion spots
-        for (int i = 0; i < 6; ++i)
-        {
-            const float x = r.getX() + rng.nextFloat() * r.getWidth();
-            const float y = r.getY() + rng.nextFloat() * r.getHeight();
-            g.setColour (Colour (0xff6e5a3a).withAlpha (0.12f));
-            g.fillEllipse (x, y, 3.0f + rng.nextFloat() * 5.0f, 2.0f + rng.nextFloat() * 3.0f);
-        }
-    }
+    DropShadow (Colours::black.withAlpha (0.55f), 5, { 1, 2 }).drawForRectangle (g, r.toNearestInt());
+    drawMetal (g, r, Colour (0xffaaa89f));
     g.setColour (Colours::black.withAlpha (0.55f));
     g.drawRect (r, 1.0f);
-    g.setColour (Colours::white.withAlpha (0.35f));
+    g.setColour (Colours::white.withAlpha (0.45f));
     g.fillRect (r.getX() + 1.0f, r.getY() + 1.0f, r.getWidth() - 2.0f, 1.0f);
 
     const float rr = 2.2f;
@@ -256,13 +273,13 @@ void BetonLookAndFeel::drawNameplate (Graphics& g, Rectangle<float> r, const Str
     auto stamp = [&] (const String& t, Rectangle<float> area, float h)
     {
         g.setFont (grotesk (h));
-        g.setColour (Colours::white.withAlpha (0.45f));
+        g.setColour (Colours::white.withAlpha (0.5f));
         g.drawFittedText (t, area.translated (0.0f, 0.8f).toNearestInt(), Justification::centredLeft, 1, 0.7f);
         g.setColour (Colour (0xff1b1a18));
         g.drawFittedText (t, area.toNearestInt(), Justification::centredLeft, 1, 0.7f);
     };
     stamp (small, inner.removeFromTop (inner.getHeight() * 0.36f), 9.5f);
-    stamp (title, inner, 15.0f);
+    stamp (title, inner, 16.0f);
 }
 
 //==============================================================================
@@ -274,6 +291,10 @@ void BetonLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
         drawLinearSlider (g, x, y, w, h, 0.0f, 0.0f, 0.0f, Slider::LinearBarVertical, s);
         return;
     }
+
+    const auto disp = s.getProperties()["disp"];
+    if (! disp.isVoid()) pos = (float) disp;
+    const float mod = s.getProperties().getWithDefault ("mod", -1.0f);
 
     const auto bounds = Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
     const float outer = jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f - 1.0f;
@@ -297,12 +318,28 @@ void BetonLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
         g.fillPath (tick);
     }
 
-    // drop shadow
-    for (int i = 4; i >= 1; --i)
+    // macro modulation: ochre marker on the scale where the knob is pushed to
+    if (mod >= 0.0f)
     {
-        g.setColour (Colours::black.withAlpha (0.10f));
-        const float e = (float) i * 1.4f;
-        g.fillEllipse (c.x - knobR - e * 0.3f + 2.0f, c.y - knobR - e * 0.3f + 3.5f, (knobR + e * 0.3f) * 2.0f, (knobR + e * 0.3f) * 2.0f);
+        const float a = startAngle + mod * (endAngle - startAngle);
+        Path arc;
+        arc.addCentredArc (c.x, c.y, outer * 0.90f, outer * 0.90f, 0.0f, angle, a, true);
+        g.setColour (colours::ochreLight.withAlpha (0.85f));
+        g.strokePath (arc, PathStrokeType (2.0f));
+        Path tri;
+        tri.addTriangle (0.0f, -outer * 0.99f, -3.2f, -outer * 0.80f, 3.2f, -outer * 0.80f);
+        tri.applyTransform (AffineTransform::rotation (a).translated (c));
+        g.setColour (colours::ochreLight);
+        g.fillPath (tri);
+        g.setColour (Colours::black.withAlpha (0.6f));
+        g.strokePath (tri, PathStrokeType (0.6f));
+    }
+
+    // soft contact shadow, light from the top left
+    {
+        Path body;
+        body.addEllipse (c.x - knobR, c.y - knobR, knobR * 2.0f, knobR * 2.0f);
+        DropShadow (Colours::black.withAlpha (0.6f), small ? 4 : 7, { 2, small ? 3 : 5 }).drawForPath (g, body);
     }
 
     // knurled bakelite skirt
@@ -318,24 +355,27 @@ void BetonLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
             ridge.addRectangle (-0.6f, -knobR, 1.2f, knobR * 0.16f);
             ridge.applyTransform (AffineTransform::rotation (a).translated (c));
             const float lightness = 0.5f + 0.5f * std::cos (a + 2.3f);
-            g.setColour (Colours::white.withAlpha (0.04f + 0.10f * lightness));
+            g.setColour (Colours::white.withAlpha (0.04f + 0.11f * lightness));
             g.fillPath (ridge);
         }
     }
 
-    // cap
+    // cap with ambient light and a polished highlight
     const float capR = knobR * 0.80f;
     {
-        ColourGradient cg (Colour (0xff4a4845), c.x - capR * 0.7f, c.y - capR * 0.8f, Colour (0xff0a0a0a), c.x + capR * 0.6f, c.y + capR, true);
+        ColourGradient cg (Colour (0xff4d4b48), c.x - capR * 0.7f, c.y - capR * 0.8f, Colour (0xff080808), c.x + capR * 0.6f, c.y + capR, true);
         g.setGradientFill (cg);
         g.fillEllipse (c.x - capR, c.y - capR, capR * 2.0f, capR * 2.0f);
         g.setColour (Colours::black);
         g.drawEllipse (c.x - capR, c.y - capR, capR * 2.0f, capR * 2.0f, 1.0f);
-        // gloss of polished bakelite
         Path gloss;
         gloss.addCentredArc (c.x, c.y, capR * 0.78f, capR * 0.78f, 0.0f, -2.2f, -0.4f, true);
-        g.setColour (Colours::white.withAlpha (0.13f));
+        g.setColour (Colours::white.withAlpha (0.14f));
         g.strokePath (gloss, PathStrokeType (capR * 0.18f));
+        const auto hl = Point<float> (c.x - capR * 0.42f, c.y - capR * 0.48f);
+        ColourGradient spot (Colours::white.withAlpha (0.22f), hl.x, hl.y, Colours::white.withAlpha (0.0f), hl.x + capR * 0.35f, hl.y, true);
+        g.setGradientFill (spot);
+        g.fillEllipse (hl.x - capR * 0.35f, hl.y - capR * 0.35f, capR * 0.7f, capR * 0.7f);
     }
 
     // white pointer line (square ends, no rounding)
@@ -364,32 +404,59 @@ void BetonLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h
         return;
     }
 
-    // mechanical counter window: black drum, white digits
+    // mechanical counter window: black drum, white digits; rolls to new values
     auto r = Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (1.0f);
     g.setColour (Colour (0xff2c2b28));
     g.fillRect (r);
     auto drum = r.reduced (2.0f);
-    ColourGradient cg (Colour (0xff050505), drum.getX(), drum.getY(), Colour (0xff050505), drum.getX(), drum.getBottom(), false);
-    cg.addColour (0.5, Colour (0xff2a2927));
-    g.setGradientFill (cg);
+    g.setColour (Colour (0xff0a0a0a));
     g.fillRect (drum);
-    g.setColour (Colours::black);
-    g.drawRect (r, 1.0f);
 
-    const int v = roundToInt (s.getValue());
-    String text;
     const bool signedDisplay = s.getProperties()["signed"];
-    if (signedDisplay)
-        text = v > 0 ? "+" + String (v) : (v < 0 ? String::fromUTF8 ("\xe2\x88\x92") + String (-v) : String ("0"));
-    else
-        text = String (v).paddedLeft ('0', 2);
+    auto textOf = [signedDisplay] (int v)
+    {
+        if (signedDisplay)
+            return v > 0 ? "+" + String (v) : (v < 0 ? String::fromUTF8 ("\xe2\x88\x92") + String (-v) : String ("0"));
+        return String (v).paddedLeft ('0', 2);
+    };
+    const int to = s.getProperties().getWithDefault ("rollTo", roundToInt (s.getValue()));
+    const int from = s.getProperties().getWithDefault ("rollFrom", to);
+    const float t = s.getProperties().getWithDefault ("rollT", 1.0f);
 
     Colour col = colours::paint;
-    if (signedDisplay && v != 0) col = colours::ochreLight;
+    if (signedDisplay && to != 0) col = colours::ochreLight;
     if (s.getProperties()["offscale"]) col = Colour (0xffd0605a);   // will be snapped to the scale
-    g.setColour (col);
+
     g.setFont (grotesk (jmin (drum.getHeight() * 0.62f, drum.getWidth() * 0.5f)));
-    g.drawFittedText (text, drum.toNearestInt(), Justification::centred, 1, 0.6f);
+    {
+        Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (drum.toNearestInt());
+        if (t < 1.0f && from != to)
+        {
+            const float e = 1.0f - std::pow (1.0f - t, 3.0f);            // ease-out
+            const float dir = to > from ? -1.0f : 1.0f;                   // up when counting up
+            const float off = drum.getHeight() * e;
+            g.setColour (colours::paint.withAlpha (1.0f - e));
+            g.drawFittedText (textOf (from), drum.translated (0.0f, dir * off).toNearestInt(), Justification::centred, 1, 0.6f);
+            g.setColour (col.withAlpha (e));
+            g.drawFittedText (textOf (to), drum.translated (0.0f, -dir * (drum.getHeight() - off)).toNearestInt(), Justification::centred, 1, 0.6f);
+        }
+        else
+        {
+            g.setColour (col);
+            g.drawFittedText (textOf (to), drum.toNearestInt(), Justification::centred, 1, 0.6f);
+        }
+        // drum curvature: shaded top and bottom
+        ColourGradient cg (Colours::black.withAlpha (0.85f), drum.getX(), drum.getY(), Colours::black.withAlpha (0.85f), drum.getX(), drum.getBottom(), false);
+        cg.addColour (0.3, Colours::transparentBlack);
+        cg.addColour (0.7, Colours::transparentBlack);
+        g.setGradientFill (cg);
+        g.fillRect (drum);
+        g.setColour (Colours::white.withAlpha (0.06f));
+        g.fillRect (drum.getX(), drum.getCentreY() - drum.getHeight() * 0.18f, drum.getWidth(), 1.0f);
+    }
+    g.setColour (Colours::black);
+    g.drawRect (r, 1.0f);
 
     if (s.isMouseOverOrDragging())
     {
@@ -404,28 +471,29 @@ void BetonLookAndFeel::drawToggleButton (Graphics& g, ToggleButton& b, bool high
     const auto style = styleOf (b);
     auto r = b.getLocalBounds().toFloat();
     const bool on = b.getToggleState();
+    const float glow = b.getProperties().getWithDefault ("glow", on ? 1.0f : 0.0f);
 
     if (style == "key")
     {
         // massive step key: square, bevelled, pressed in when on
-        const float travel = on || down ? 2.0f : 0.0f;
+        const float press = b.getProperties().getWithDefault ("press", (on || down) ? 1.0f : 0.0f);
         auto key = r.reduced (2.0f).withTrimmedBottom (2.0f);
-        g.setColour (Colours::black.withAlpha (0.55f));
-        g.fillRect (key.translated (1.5f, 2.5f));
-        key = key.translated (0.0f, travel);
-        const Colour base = on ? Colour (0xff3a3936) : Colour (0xff53524d);
-        ColourGradient cg (base.brighter (0.25f), key.getX(), key.getY(), base.darker (0.5f), key.getX(), key.getBottom(), false);
+        DropShadow (Colours::black.withAlpha (0.55f), 3, { 1, (int) std::lround (3.0f - press * 1.5f) }).drawForRectangle (g, key.toNearestInt());
+        key = key.translated (0.0f, press * 2.0f);
+        const Colour base = Colour (0xff53524d).interpolatedWith (Colour (0xff3a3936), press);
+        ColourGradient cg (base.brighter (0.28f), key.getX(), key.getY(), base.darker (0.55f), key.getX(), key.getBottom(), false);
+        cg.addColour (0.12, base.brighter (0.12f));
         g.setGradientFill (cg);
         g.fillRect (key);
-        g.setColour (Colours::white.withAlpha (on ? 0.08f : 0.18f));
+        g.setColour (Colours::white.withAlpha (0.18f - 0.10f * press));
         g.fillRect (key.getX(), key.getY(), key.getWidth(), 1.5f);
+        g.setColour (Colours::black.withAlpha (0.35f));
+        g.fillRect (key.getX(), key.getBottom() - 1.5f, key.getWidth(), 1.5f);
         g.setColour (Colours::black);
         g.drawRect (key, 1.0f);
 
-        // indicator lamp in the key
         const float ls = jmin (key.getWidth(), key.getHeight()) * 0.42f;
-        auto lamp = Rectangle<float> (ls, ls).withCentre (key.getCentre());
-        drawLamp (g, lamp, lampColourOf (b, colours::ochreLight), on);
+        drawLamp (g, Rectangle<float> (ls, ls).withCentre (key.getCentre()), lampColourOf (b, colours::ochreLight), glow);
 
         if (highlighted)
         {
@@ -436,29 +504,29 @@ void BetonLookAndFeel::drawToggleButton (Graphics& g, ToggleButton& b, bool high
     }
 
     // ---- toggle switch (Kippschalter) on a black plate with a lamp
+    const float lever = b.getProperties().getWithDefault ("lever", on ? 1.0f : 0.0f);
     const auto text = b.getButtonText();
     auto area = r;
     auto labelArea = area.removeFromBottom (text.isNotEmpty() ? jmin (28.0f, area.getHeight() * 0.4f) : 0.0f);
-    const float plateH = jmin (area.getHeight(), area.getWidth() * 1.1f, 60.0f);
-    const float plateW = plateH * 0.62f;
-    auto plate = Rectangle<float> (plateW, plateH).withCentre ({ area.getCentreX() - plateW * 0.35f, area.getCentreY() });
+    const float plateH = jmin (area.getHeight(), area.getWidth() * 0.95f, 60.0f);
+    const float plateW = plateH * 0.6f;
+    auto plate = Rectangle<float> (plateW, plateH).withCentre ({ area.getCentreX() - plateW * 0.38f, area.getCentreY() });
 
-    g.setColour (Colours::black.withAlpha (0.45f));
-    g.fillRect (plate.translated (1.5f, 2.0f));
-    g.setColour (Colour (0xff1c1b19));
+    DropShadow (Colours::black.withAlpha (0.5f), 4, { 1, 2 }).drawForRectangle (g, plate.toNearestInt());
+    ColourGradient pg (Colour (0xff2a2927), plate.getX(), plate.getY(), Colour (0xff111110), plate.getX(), plate.getBottom(), false);
+    g.setGradientFill (pg);
     g.fillRect (plate);
-    g.setColour (Colour (0xff4d4b46));
+    g.setColour (Colour (0xff55534d));
     g.drawRect (plate, 1.0f);
 
-    // ON / OFF marks
     g.setFont (grotesk (jmax (6.5f, plateH * 0.13f)));
     g.setColour (colours::paint.withAlpha (0.85f));
-    g.drawText (b.getProperties().getWithDefault ("onText", String::fromUTF8 ("\xd0\x92\xd0\x9a\xd0\x9b")).toString(),
+    g.drawText (b.getProperties().getWithDefault ("onText", "ON").toString(),
                 plate.withHeight (plateH * 0.2f).toNearestInt(), Justification::centred);
-    g.drawText (b.getProperties().getWithDefault ("offText", String::fromUTF8 ("\xd0\x92\xd0\xab\xd0\x9a\xd0\x9b")).toString(),
+    g.drawText (b.getProperties().getWithDefault ("offText", "OFF").toString(),
                 plate.withTrimmedTop (plateH * 0.8f).toNearestInt(), Justification::centred);
 
-    // hex nut
+    // hex nut (chrome)
     const auto c = plate.getCentre();
     const float nutR = plateW * 0.34f;
     Path hex;
@@ -469,17 +537,19 @@ void BetonLookAndFeel::drawToggleButton (Graphics& g, ToggleButton& b, bool high
         if (i == 0) hex.startNewSubPath (p); else hex.lineTo (p);
     }
     hex.closeSubPath();
-    ColourGradient ng (Colour (0xffe4e2da), c.x - nutR, c.y - nutR, Colour (0xff6a6862), c.x + nutR, c.y + nutR, false);
+    ColourGradient ng (Colour (0xfff0eee6), c.x - nutR, c.y - nutR, Colour (0xff5f5d58), c.x + nutR, c.y + nutR, false);
+    ng.addColour (0.5, Colour (0xffb0aea6));
     g.setGradientFill (ng);
     g.fillPath (hex);
     g.setColour (Colours::black.withAlpha (0.6f));
     g.strokePath (hex, PathStrokeType (0.8f));
 
-    // bat lever: tapered, points up when on
-    const float len = plateH * 0.36f;
-    const float dir = on ? -1.0f : 1.0f;
+    // bat lever: animated between down (0) and up (1); foreshortened in the middle
+    const float throwPos = lever * 2.0f - 1.0f;                     // -1 down .. +1 up
+    const float len = plateH * 0.36f * jmax (0.25f, std::abs (throwPos));
+    const float dir = throwPos >= 0.0f ? -1.0f : 1.0f;
     Path bat;
-    const float wBase = nutR * 0.55f, wTip = nutR * 0.85f;
+    const float wBase = nutR * 0.55f, wTip = nutR * (0.85f + 0.3f * (1.0f - std::abs (throwPos)));
     bat.startNewSubPath (c.x - wBase * 0.5f, c.y);
     bat.lineTo (c.x - wTip * 0.5f, c.y + dir * len);
     bat.lineTo (c.x + wTip * 0.5f, c.y + dir * len);
@@ -487,20 +557,20 @@ void BetonLookAndFeel::drawToggleButton (Graphics& g, ToggleButton& b, bool high
     bat.closeSubPath();
     g.setColour (Colours::black.withAlpha (0.4f));
     g.fillPath (bat, AffineTransform::translation (1.5f, 2.0f));
-    ColourGradient bg (Colour (0xfff2f0ea), c.x - wTip, c.y, Colour (0xff7b7973), c.x + wTip, c.y, false);
+    ColourGradient bg (Colour (0xfff6f4ee), c.x - wTip, c.y, Colour (0xff6f6d67), c.x + wTip, c.y, false);
+    bg.addColour (0.45, Colour (0xffd9d7d0));
     g.setGradientFill (bg);
     g.fillPath (bat);
     g.setColour (Colours::black.withAlpha (0.5f));
     g.strokePath (bat, PathStrokeType (0.7f));
-    // tip cap
     const float tipY = c.y + dir * len;
-    g.setColour (Colour (0xffd6d4cc));
-    g.fillRect (c.x - wTip * 0.5f, tipY - (on ? 0.0f : 2.0f), wTip, 2.0f);
+    g.setColour (Colour (0xffe2e0d8));
+    g.fillRect (c.x - wTip * 0.5f, tipY - (dir < 0.0f ? 0.0f : 2.0f), wTip, 2.0f);
 
     // lamp beside the switch
-    const float ls = plateW * 0.55f;
-    auto lamp = Rectangle<float> (ls, ls).withCentre ({ plate.getRight() + ls * 0.85f, plate.getCentreY() });
-    drawLamp (g, lamp, lampColourOf (b, colours::signalRed), on);
+    const float ls = plateW * 0.5f;
+    auto lamp = Rectangle<float> (ls, ls).withCentre ({ plate.getRight() + ls * 0.95f, plate.getCentreY() });
+    drawLamp (g, lamp, lampColourOf (b, colours::signalRed), glow);
 
     if (highlighted || down)
     {
@@ -510,17 +580,17 @@ void BetonLookAndFeel::drawToggleButton (Graphics& g, ToggleButton& b, bool high
 
     if (text.isNotEmpty())
     {
-        // "КИРИЛЛИЦА / LATIN" -> two lines like the knob labels
-        const auto cyr = text.upToFirstOccurrenceOf (" / ", false, false);
-        const auto lat = text.fromFirstOccurrenceOf (" / ", false, false);
-        auto top = labelArea.removeFromTop (labelArea.getHeight() * 0.55f);
-        drawStencilText (g, cyr, top, jmin (11.0f, top.getHeight() * 0.9f), colours::black.withAlpha (0.88f),
+        // "LABEL / sub label" -> two lines like the knob labels
+        const auto main = text.upToFirstOccurrenceOf (" / ", false, false);
+        const auto sub = text.fromFirstOccurrenceOf (" / ", false, false);
+        auto top = labelArea.removeFromTop (labelArea.getHeight() * 0.56f);
+        drawStencilText (g, main, top, jmin (12.0f, top.getHeight() * 0.95f), colours::black.withAlpha (0.88f),
                          Justification::centredBottom, true, 0.25f);
-        if (lat.isNotEmpty())
+        if (sub.isNotEmpty())
         {
             g.setFont (grotesk (9.0f));
-            g.setColour (colours::black.withAlpha (0.65f));
-            g.drawFittedText (lat, labelArea.toNearestInt(), Justification::centredTop, 1, 0.7f);
+            g.setColour (colours::black.withAlpha (0.55f));
+            g.drawFittedText (sub, labelArea.toNearestInt(), Justification::centredTop, 1, 0.7f);
         }
     }
 }
@@ -534,18 +604,23 @@ void BetonLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colou
     if (style == "red")
     {
         // big red push button in a black square bezel
-        g.setColour (Colours::black.withAlpha (0.5f));
-        g.fillRect (r.translated (2.0f, 3.0f));
-        g.setColour (Colour (0xff1b1a18));
+        DropShadow (Colours::black.withAlpha (0.55f), 6, { 2, 4 }).drawForRectangle (g, r.toNearestInt());
+        ColourGradient bz (Colour (0xff2d2c29), r.getX(), r.getY(), Colour (0xff0d0d0c), r.getX(), r.getBottom(), false);
+        g.setGradientFill (bz);
         g.fillRect (r);
         auto cap = r.reduced (4.0f);
-        if (down) cap = cap.translated (0.0f, 1.5f);
-        ColourGradient cg (colours::signalRed.brighter (down ? 0.0f : 0.35f), cap.getX(), cap.getY(),
-                           colours::signalRed.darker (0.7f), cap.getX(), cap.getBottom(), false);
+        const bool pressed = down || on;
+        if (pressed) cap = cap.translated (0.0f, 1.5f);
+        ColourGradient cg (colours::signalRed.brighter (pressed ? 0.05f : 0.4f), cap.getX(), cap.getY(),
+                           colours::signalRed.darker (0.75f), cap.getX(), cap.getBottom(), false);
+        cg.addColour (0.15, colours::signalRed.brighter (pressed ? 0.0f : 0.2f));
         g.setGradientFill (cg);
         g.fillRect (cap);
-        g.setColour (Colours::white.withAlpha (0.22f));
-        g.fillRect (cap.getX(), cap.getY(), cap.getWidth(), 1.5f);
+        // glossy paint highlight
+        ColourGradient gl (Colours::white.withAlpha (pressed ? 0.06f : 0.20f), cap.getX(), cap.getY(),
+                           Colours::white.withAlpha (0.0f), cap.getX(), cap.getY() + cap.getHeight() * 0.5f, false);
+        g.setGradientFill (gl);
+        g.fillRect (cap.withHeight (cap.getHeight() * 0.5f));
         g.setColour (Colours::black);
         g.drawRect (cap, 1.0f);
         if (highlighted)
@@ -556,13 +631,13 @@ void BetonLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colou
         return;
     }
 
-    // default: black key / plate button (used for choice keys and small buttons)
+    // default: black key / plate button (choice keys and small buttons)
     const float travel = (on || down) ? 1.5f : 0.0f;
-    g.setColour (Colours::black.withAlpha (0.5f));
-    g.fillRect (r.translated (1.0f, 2.0f));
+    DropShadow (Colours::black.withAlpha (0.5f), 3, { 1, (on || down) ? 1 : 2 }).drawForRectangle (g, r.toNearestInt());
     auto key = r.translated (0.0f, travel);
     const Colour base = on ? Colour (0xff2a2927) : Colour (0xff4a4945);
-    ColourGradient cg (base.brighter (0.2f), key.getX(), key.getY(), base.darker (0.45f), key.getX(), key.getBottom(), false);
+    ColourGradient cg (base.brighter (0.25f), key.getX(), key.getY(), base.darker (0.5f), key.getX(), key.getBottom(), false);
+    cg.addColour (0.15, base.brighter (0.1f));
     g.setGradientFill (cg);
     g.fillRect (key);
     g.setColour (Colours::white.withAlpha (on ? 0.06f : 0.16f));
@@ -571,6 +646,8 @@ void BetonLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colou
     {
         g.setColour (colours::ochreLight);
         g.fillRect (key.getX() + 3.0f, key.getBottom() - 4.0f, key.getWidth() - 6.0f, 2.0f);
+        g.setColour (colours::ochreLight.withAlpha (0.25f));
+        g.fillRect (key.getX() + 1.0f, key.getBottom() - 7.0f, key.getWidth() - 2.0f, 6.0f);
     }
     g.setColour (highlighted ? colours::ochre.withAlpha (0.8f) : Colours::black);
     g.drawRect (key, 1.0f);
@@ -598,19 +675,16 @@ Font BetonLookAndFeel::getTextButtonFont (TextButton&, int h) { return grotesk (
 void BetonLookAndFeel::drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box)
 {
     auto r = Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (1.0f);
-    g.setColour (Colours::black.withAlpha (0.4f));
-    g.fillRect (r.translated (1.0f, 1.5f));
-    ColourGradient cg (Colour (0xffd2d0c6), r.getX(), r.getY(), Colour (0xff98968d), r.getX(), r.getBottom(), false);
-    g.setGradientFill (cg);
-    g.fillRect (r);
+    drawMetal (g, r, Colour (0xffb9b7ae));
     g.setColour (Colours::black.withAlpha (0.7f));
     g.drawRect (r, 1.0f);
-    g.setColour (Colours::white.withAlpha (0.4f));
+    g.setColour (Colours::white.withAlpha (0.45f));
     g.fillRect (r.getX() + 1.0f, r.getY() + 1.0f, r.getWidth() - 2.0f, 1.0f);
 
     // arrow block
     auto arrowArea = r.removeFromRight (jmin (22.0f, r.getHeight()));
-    g.setColour (Colour (0xff1c1b19));
+    ColourGradient ag (Colour (0xff2c2b28), arrowArea.getX(), arrowArea.getY(), Colour (0xff0e0e0d), arrowArea.getX(), arrowArea.getBottom(), false);
+    g.setGradientFill (ag);
     g.fillRect (arrowArea.reduced (2.0f));
     Path tri;
     const auto c = arrowArea.getCentre();
