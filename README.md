@@ -6,6 +6,20 @@ Audio-Effekt-Plugin (VST3 + AU) mit JUCE/C++. Es baut eine eingehende Melodie zu
 
 Optik: Beton, Brutalismus und Industrie-Ästhetik. Die Wand aus Schalbeton hat Schalungsfugen, Ankerlöcher und Rostspuren unter den Schrauben. Dazu kommen Bakelit-Drehknöpfe, Kippschalter, Step-Tasten mit Glühlampen, analoge VU-Meter, ein Tonband-Fenster und polierte Metall-Typenschilder. Alle Beschriftungen sind englisch, in Schablonenschrift.
 
+**Standard-Look:**
+- glatter heller Sichtbeton
+- Chicken-Head-Drehknöpfe
+- Kippschalter mit rotem Schutzrahmen
+- beleuchtete Step-Tasten
+- runde Lampenlinsen
+- schwarz emaillierte Typenschilder
+- schwarze Zählwerkwalzen
+- cremefarbene VU-Skalen
+- schwarzes Logo mit rotem Band
+- Schablonenschrift
+
+Für jedes dieser 10 Elemente gibt es 4 Varianten. Sie werden im Plugin-Zustand gespeichert (siehe `BetonLookAndFeel::StyleElement`). `BETONFX_Snapshot --variants <ordner>` rendert alle Varianten zum Vergleich.
+
 **Bewegte Details:**
 - Die Lauflampe der Step-Matrix leuchtet nach wie eine Glühbirne.
 - Beim Würfeln läuft ein Lichtlauf über alle Lampen, und die Zählwerke rollen auf die neuen Werte.

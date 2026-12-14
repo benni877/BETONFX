@@ -21,6 +21,9 @@ BetonProcessor::BetonProcessor()
         jassert (params[(size_t) i] != nullptr);
     }
 
+    for (int i = 0; i < numUiStyles; ++i)
+        uiStyle[(size_t) i].store (defaultUiStyle[i]);
+
     presets.loadFactory (0);
     startTimerHz (25);
 }

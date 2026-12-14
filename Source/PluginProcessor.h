@@ -70,6 +70,9 @@ public:
     static constexpr int numUiStyles = 10;                // design elements, see gui::BetonLookAndFeel::StyleElement
     std::array<std::atomic<int>, numUiStyles> uiStyle {};  // chosen variant (0..3) per element
 
+    /** Default look: concrete B, knobs B, toggles D, keys D, lamps A, plates B, counters A, VU A, logo A, lettering A. */
+    static constexpr int defaultUiStyle[numUiStyles] = { 1, 1, 3, 3, 0, 1, 0, 0, 0, 0 };
+
 private:
     void timerCallback() override;
     void updateSnapshot() noexcept;
