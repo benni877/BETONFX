@@ -18,7 +18,7 @@ jobs:
             pluginval_zip: pluginval_Windows.zip
             pluginval_bin: ./pluginval.exe
           - name: macOS
-            os: macos-14
+            os: macos-latest
             pluginval_zip: pluginval_macOS.zip
             pluginval_bin: ./pluginval.app/Contents/MacOS/pluginval
           - name: Linux
@@ -66,11 +66,25 @@ jobs:
           codesign --force --deep -s - build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
           codesign --force --deep -s - build/BETONFX_artefacts/Release/AU/BETONFX.component
 
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R build/BETONFX_artefacts/Release/VST3/BETONFX.vst3 dist/
+          if [ "$RUNNER_OS" == "macOS" ]; then cp -R build/BETONFX_artefacts/Release/AU/BETONFX.component dist/; fi
+          cp README.md dist/
+          cp Resources/Fonts/OFL-*.txt dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BETONFX-${{ matrix.name }}
+          path: dist
+
       - name: pluginval (strictness 10)
         shell: bash
         run: |
           curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval_zip }}
-          unzip -q pluginval.zip
+          if [ "$RUNNER_OS" == "Windows" ]; then 7z x -y pluginval.zip > /dev/null; else unzip -q pluginval.zip; fi
           if [ "$RUNNER_OS" == "Linux" ]; then
             xvfb-run -a ${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --timeout-ms 900000 build/BETONFX_artefacts/Release/VST3/BETONFX.vst3
           else
@@ -86,16 +100,3 @@ jobs:
           auval -a | grep -i Btfx || true
           auval -strict -v aufx Btn1 Btfx
 
-      - name: Package
-        shell: bash
-        run: |
-          mkdir -p dist
-          cp -R build/BETONFX_artefacts/Release/VST3/BETONFX.vst3 dist/
-          if [ "$RUNNER_OS" == "macOS" ]; then cp -R build/BETONFX_artefacts/Release/AU/BETONFX.component dist/; fi
-          cp README.md dist/
-          cp Resources/Fonts/OFL-*.txt dist/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BETONFX-${{ matrix.name }}
-          path: dist
