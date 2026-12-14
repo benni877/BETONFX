@@ -66,6 +66,19 @@ void BetonProcessor::prepareToPlay (double sr, int /*samplesPerBlock*/)
     dryL.assign (chunkSize, 0.0f);
     dryR.assign (chunkSize, 0.0f);
     detectBuf.assign ((size_t) detector.rawSamplesNeeded(), 0.0f);
+    // fast tracker: ~29 ms window, lowest pitch ~75 Hz, a new measurement every 10 ms.
+    // Window + hop stay below the shifter's 50 ms lookahead, so a new note is known before it sounds.
+    tracker.prepare (sr, 384, 320);
+    trackBuf.assign ((size_t) tracker.rawSamplesNeeded(), 0.0f);
+    trackRing.assign ((size_t) dsp::nextPow2 (tracker.rawSamplesNeeded() + chunkSize * 2), 0.0f);
+    trackMask = (int64_t) trackRing.size() - 1;
+    trackHop = std::max (128, (int) std::lround (0.010 * sr));
+    samplesSinceTrack = 0;
+    unvoicedSamples = 0;
+    lastScheduledTime = 0;
+    lastDetected = -1.0f;
+    noteHistory.assign ((size_t) dsp::nextPow2 ((int) (6.0 * sr / noteBlock)), -1.0f);
+    noteMask = (int) noteHistory.size() - 1;
 
     updateSnapshot();
     wetSmooth.setTime (sr, 0.02);
@@ -92,30 +105,41 @@ void BetonProcessor::updateSnapshot() noexcept
         snap.v[(size_t) i] = params[(size_t) i]->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, normScratch[(size_t) i]));
 }
 
-float BetonProcessor::stepSemitones (int step, float detectedNote, double speed) const noexcept
+float BetonProcessor::stepSemitones (int step, float soundingNote, double speed) const noexcept
 {
-    float semis = 0.0f;
+    // soundingNote: detected pitch of the material as it leaves the slicer/time stage
+    // (fractional MIDI note, <= 0 if unknown). speed: read speed of the time module.
+    const float speedSemis = speed > 0.0 ? (float) (12.0 * std::log2 (speed)) : 0.0f;   // pitch change of the time module
+    const float lockSemis = (snap.b (pid::timOn) && snap.b (pid::timLock)) ? -speedSemis : 0.0f;
     if (snap.b (pid::pitOn))
     {
         const int offset = snap.n (pid::step (step, pid::fPitch));
         const int scale = snap.n (pid::pitScale);
         const int key = snap.n (pid::pitKey);
 
-        if (snap.n (pid::pitMode) == 1 && detectedNote > 0.0f)
+        if (snap.n (pid::pitMode) == 1 && soundingNote > 0.0f)
         {
-            const int target = dsp::Scale::snapNote (detectedNote + (float) offset, key, scale);
-            semis = (float) target - detectedNote;
+            // KEY mode: the result always lands on a note of the key.
+            // - the original's own intonation (cents, vibrato) is kept,
+            // - any detuning by the time module (e.g. stretch 1.1x = -1.65 st) is removed,
+            // - an in-key note with offset 0 passes untouched.
+            const float original = soundingNote - speedSemis;
+            const float cents = original - std::round (original);
+            const int base = (int) std::lround (soundingNote + lockSemis - cents);
+            const int target = dsp::Scale::snapNote ((float) (base + offset), key, scale);
+            return (float) target + cents - soundingNote;
         }
-        else
-        {
-            semis = (float) dsp::Scale::snapInterval (offset, scale);
-        }
+        return (float) dsp::Scale::snapInterval (offset, scale) + lockSemis;
     }
+    return lockSemis;
+}
 
-    if (snap.b (pid::timOn) && snap.b (pid::timLock) && speed > 0.0)
-        semis += (float) (-12.0 * std::log2 (speed));
-
-    return semis;
+void BetonProcessor::scheduleSemis (int64_t time, float semis) noexcept
+{
+    time = std::max (time, lastScheduledTime);   // the shifter queue must stay in order
+    lastScheduledTime = time;
+    lastScheduledSemis = semis;
+    shifter.schedule (time, semis);
 }
 
 float BetonProcessor::detectSource (const dsp::LoopEngine::StepEvent& e) noexcept
@@ -151,19 +175,81 @@ void BetonProcessor::processChunk (float* L, float* R, int n, double ppq, double
         const auto& e = events[(size_t) k];
         lastEvent = e;
         haveLastEvent = true;
-        lastDetected = detectMode ? detectSource (e) : -1.0f;
-        lastScheduledSemis = stepSemitones (e.step, lastDetected, e.speed);
-        shifter.schedule (e.time, lastScheduledSemis);
+        if (detectMode)
+        {
+            // analyse the source slice (recorded at original speed) and convert to the sounding pitch
+            const float srcNote = detectSource (e);
+            if (srcNote > 0.0f)
+            {
+                lastDetected = srcNote + (float) (12.0 * std::log2 (std::max (0.01, e.speed)));
+                unvoicedSamples = 0;
+            }
+        }
+        scheduleSemis (e.time, stepSemitones (e.step, detectMode ? lastDetected : -1.0f, e.speed));
     }
+
+    // continuous pitch tracking of the material that is about to be shifted: the shifter
+    // delays by 50 ms, so a note change inside a step is caught before it is heard
+    {
+        const int64_t end = engine.sampleIndex();
+        for (int i = 0; i < n; ++i)
+            trackRing[(size_t) ((end - n + i) & trackMask)] = 0.5f * (scratchL[(size_t) i] + scratchR[(size_t) i]);
+        samplesSinceTrack += n;
+        if (detectMode && haveLastEvent && samplesSinceTrack >= trackHop)
+        {
+            samplesSinceTrack = 0;
+            const int needed = (int) trackBuf.size();
+            const int64_t start = end - needed;
+            for (int i = 0; i < needed; ++i)
+                trackBuf[(size_t) i] = trackRing[(size_t) ((start + i) & trackMask)];
+            const float note = tracker.detect (trackBuf.data());
+            // windows that straddle two notes are less periodic: ignore them
+            const bool confident = note > 0.0f && tracker.getLastAperiodicity() <= 0.1f;
+            int64_t when = start;
+            if (confident)
+            {
+                unvoicedSamples = 0;
+                if (lastDetected > 0.0f && std::abs (note - lastDetected) < 0.4f)
+                {
+                    lastDetected = note;          // same note continues
+                    pendingNote = -1.0f;
+                }
+                else if (pendingNote > 0.0f && std::abs (note - pendingNote) < 0.4f)
+                {
+                    lastDetected = note;          // new note confirmed by two measurements:
+                    when = pendingStart;          // apply from the first one (still inside the lookahead)
+                    pendingNote = -1.0f;
+                }
+                else
+                {
+                    pendingNote = note;           // candidate, wait for confirmation
+                    pendingStart = start;
+                }
+            }
+            else if (note <= 0.0f && (unvoicedSamples += trackHop) > (int) (0.25 * sampleRate))
+            {
+                lastDetected = -1.0f;   // no pitch for a while: fall back to interval snapping
+                pendingNote = -1.0f;
+            }
+            const float sNow = stepSemitones (lastEvent.step, lastDetected, lastEvent.speed);
+            if (std::abs (sNow - lastScheduledSemis) > 1.0e-3f)
+                scheduleSemis (when, sNow);
+            if (when < start && lastDetected > 0.0f && ! noteHistory.empty())
+            {
+                // a new note was confirmed late: it really started at 'when' - fix the history
+                const float sounding = lastDetected + sNow;
+                for (int64_t b = (when + latency) / noteBlock; b <= (end + latency) / noteBlock; ++b)
+                    noteHistory[(size_t) (b & noteMask)] = sounding;
+            }
+        }
+    }
+
     if (numEvents == 0 && haveLastEvent)
     {
         // a pitch setting changed in the middle of a step: apply it right away
-        const float s = stepSemitones (lastEvent.step, lastDetected, lastEvent.speed);
-        if (std::abs (s - lastScheduledSemis) > 1.0e-3f)
-        {
-            lastScheduledSemis = s;
-            shifter.schedule (engine.sampleIndex() - n, s);
-        }
+        const float sNow = stepSemitones (lastEvent.step, detectMode ? lastDetected : -1.0f, lastEvent.speed);
+        if (std::abs (sNow - lastScheduledSemis) > 1.0e-3f)
+            scheduleSemis (engine.sampleIndex() - n, sNow);
     }
     shifter.process (scratchL.data(), scratchR.data(), n);
 
@@ -178,6 +264,17 @@ void BetonProcessor::processChunk (float* L, float* R, int n, double ppq, double
         gp.mix = snap.b (pid::grnOn) ? snap.f (pid::grnMix) * 0.01f : 0.0f;
         gp.quantize = snap.b (pid::grnQuant);
         gp.scale = snap.n (pid::pitScale);
+        gp.key = snap.n (pid::pitKey);
+        gp.sourceNote = (detectMode && lastDetected > 0.0f) ? lastDetected + lastScheduledSemis : -1.0f;
+        // note history: what sounds at time t was analysed 'latency' samples earlier
+        {
+            const int64_t soundsAt = engine.sampleIndex() + latency;
+            noteHistory[(size_t) ((soundsAt / noteBlock) & noteMask)] = gp.sourceNote;
+        }
+        gp.noteHistory = detectMode ? noteHistory.data() : nullptr;
+        gp.noteMask = noteMask;
+        gp.noteBlock = noteBlock;
+        gp.noteLead = latency;
         granular.process (scratchL.data(), scratchR.data(), n, gp);
     }
 

@@ -50,6 +50,9 @@ public:
 
     Settings settings;
 
+    /** Fixes the random sequence (tests and demo renders). */
+    void setSeed (uint64_t s) noexcept { seeder.seed (s); }
+
     /** Builds a new preset from the current state and applies it. */
     void generate();
 

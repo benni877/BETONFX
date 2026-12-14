@@ -42,7 +42,7 @@ Eingang ─┬─► [01 SLICER] ─► [02 PITCH] ─► [04 GRAIN] ─► [05 
 | Modul | Was es tut | Technik |
 |---|---|---|
 | **01 SLICER** | Ringpuffer nimmt laufend die letzten 1/2/4 Takte auf und teilt sie in 8/16/32 Steps. Pro Step gibt es diese Einstellungen: Quell-Slice, Reverse, Repeat (1x/2x/4x), Mute. | Läuft synchron zur Host-Playhead. Steht der Transport, läuft eine interne Uhr weiter. Crossfades von 1–5 ms. Liegt ein Slice in der Zukunft, kommt er aus dem vorigen Durchlauf. |
-| **02 PITCH** | Pro Step ein Offset von −24 bis +24 Halbtönen. Tonart und Skala wählbar (Dur, Moll, Dorisch, Phrygisch, Harm. Moll, Pentatonik Dur/Moll, Chromatisch). | Eigener granularer Pitch-Shifter mit WSOLA-Ausrichtung (exakte Tonhöhe). *INT*: Der Offset rastet als Intervall ein. *DET*: Die Tonhöhe wird erkannt (YIN), dann wird *Ton + Offset* auf die Tonart gerastet. |
+| **02 PITCH** | Pro Step ein Offset von −24 bis +24 Halbtönen. Tonart und Skala wählbar (Dur, Moll, Dorisch, Phrygisch, Harm. Moll, Pentatonik Dur/Moll, Chromatisch). | Eigener granularer Pitch-Shifter mit WSOLA-Ausrichtung. **DET (Standard):** Ein Pitch-Tracker misst alle 10 ms den gespielten Ton im 50-ms-Vorlauf des Shifters. Jeder Ton landet als *Ton + Offset* exakt auf einem Ton der Tonart, auch wenn er mitten im Step wechselt. Die natürliche Intonation bleibt, Verstimmungen durch Stretch werden herausgerechnet. **INT:** feste Intervalle ohne Tonerkennung, für Drums oder Akkorde. |
 | **03 TIME** | Half-Time, Stretch 0.5x–2x, Pitch-Lock, Tape-Stop per Knopf oder pro Step. | Wirkt direkt auf den Lesekopf des Ringpuffers. |
 | **04 GRAIN** | Korngröße 10–500 ms, Dichte, Scatter, Pitch-Jitter (optional in der Skala), Stereo-Breite, Mix. | Bis zu 64 Körner aus einem 4-s-Puffer. |
 | **05 SPACE** | Sync-Delay mit Feedback und Ping-Pong. Reverb mit Size, Decay, Damping und Freeze. | Delay mit Sättigung im Feedback. Der Reverb ist ein FDN mit 8 Delay-Leitungen. |
@@ -109,7 +109,7 @@ cmake --build build --config Release
 Die Ergebnisse liegen hier:
 - `build/BETONFX_artefacts/Release/VST3/BETONFX.vst3`
 - `build/BETONFX_artefacts/Release/AU/BETONFX.component` (nur macOS)
-- `build/BETONFX_Tests_artefacts/Release/BETONFX_Tests`: Offline-Tests (61 Checks, inkl. 2000 generierter Presets). Mit `--render <ordner>` erzeugt das Programm Hörbeispiele.
+- `build/BETONFX_Tests_artefacts/Release/BETONFX_Tests`: Offline-Tests (62 Checks, inkl. 2000 generierter Presets und einer Tonart-Prüfung mit einer Melodie, deren Töne quer über die Steps laufen). Mit `--render <ordner>` erzeugt das Programm Hörbeispiele.
 
 Optionen:
 - `-DBETONFX_GENERIC_EDITOR=ON` baut mit der Standard-GUI von JUCE.
@@ -135,7 +135,8 @@ Optionen:
 3. **PITCH:**
    - **KEY** und **SCALE** passend zur Melodie wählen.
    - Die Werte in der Zeile **PITCH** ziehen. Rot dargestellte Werte werden beim Abspielen auf die Skala gerastet.
-   - Schalter **DET/INT**: Oben (DET) wird jeder Slice analysiert und landet exakt auf Tönen der Tonart. Das funktioniert am besten mit monophonen Melodien.
+   - Schalter **DET/INT**: **DET** (Standard) erkennt laufend den gespielten Ton, jedes Ergebnis landet auf einem Ton der Tonart. Das ist ideal für einstimmige Melodien. **INT** verschiebt um feste Intervalle ohne Tonerkennung, für Drums, Akkorde oder Geräusche. Achtung: Bei einer Melodie kann INT Töne außerhalb der Tonart erzeugen.
+   - Auch die Körner von GRAIN (Schalter **QUANT**) landen im DET-Modus auf Tönen der Tonart.
 4. **TIME, GRAIN, SPACE:**
    - **HALF** halbiert die Geschwindigkeit (eine Oktave tiefer), **LOCK** hält die Tonhöhe.
    - **STRETCH** ändert die Lesegeschwindigkeit. Die Spulen im Tonband-Fenster zeigen die Bewegung des Lesekopfs.

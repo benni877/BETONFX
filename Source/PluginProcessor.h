@@ -79,7 +79,8 @@ private:
     void timerCallback() override;
     void updateSnapshot() noexcept;
     void processChunk (float* L, float* R, int n, double ppq, double bpm, double beatsPerBar) noexcept;
-    float stepSemitones (int step, float detectedNote, double speed) const noexcept;
+    float stepSemitones (int step, float soundingNote, double speed) const noexcept;
+    void scheduleSemis (int64_t time, float semis) noexcept;
     float detectSource (const dsp::LoopEngine::StepEvent& e) noexcept;
 
     std::array<juce::RangedAudioParameter*, (size_t) pid::numParams> params {};
@@ -111,6 +112,17 @@ private:
     bool  haveLastEvent = false;
     float lastDetected = -1.0f;
     float lastScheduledSemis = 0.0f;
+    int64_t lastScheduledTime = 0;
+    dsp::PitchDetector tracker;            // fast pitch tracker (KEY mode)
+    std::vector<float> trackBuf;
+    std::vector<float> trackRing;          // mono copy of the slicer output for pitch tracking
+    int64_t trackMask = 0;
+    int trackHop = 1024, samplesSinceTrack = 0, unvoicedSamples = 0;
+    float pendingNote = -1.0f;
+    std::vector<float> noteHistory;        // sounding note per block, for the granular module
+    int noteMask = 0;
+    static constexpr int noteBlock = 128;
+    int64_t pendingStart = 0;
 
     bool lastRndTrigger = false;
     int currentProgram = 0;

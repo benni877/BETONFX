@@ -107,6 +107,7 @@ struct Rig
     {
         proc->presets.loadFactory (0);
         set (pid::grnMix, 0.0f); set (pid::revMix, 0.0f); set (pid::dlyMix, 0.0f);
+        set (pid::pitScale, 7.0f);   // chromatic: KEY mode passes every note untouched
     }
 };
 
@@ -247,7 +248,7 @@ void testPitch()
     check (std::abs (note - 64.0f) < 0.3f, "A3 (MIDI 57) + 7 semitones -> E4 (MIDI 64)", note);
 
     // snapping: +1 semitone in A minor (interval mode) snaps to 0
-    rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 1.0f);
+    rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 1.0f); rig.set (pid::pitMode, 0.0f);
     for (int s = 0; s < 16; ++s) rig.set (pid::step (s, pid::fPitch), 1.0f);
     L = sine (96000 * 2, 220.0, rig.sr); R = L;
     rig.run (L, R);
@@ -260,7 +261,53 @@ void testPitch()
     L = sine (96000 * 2, 220.0 * std::pow (2.0, 0.3 / 12.0), rig.sr); R = L;
     rig.run (L, R);
     const float note3 = detectAt (L, 96000 + 30000, rig.sr);
-    check (std::abs (note3 - 59.0f) < 0.15f, "detect mode: detuned A + 2 -> exactly B in A minor", note3);
+    check (std::abs (note3 - 59.3f) < 0.15f, "KEY mode: A (+30 cents) + 2 -> B, natural intonation kept", note3);
+
+    // KEY mode with a real melody whose notes do NOT line up with the steps:
+    // every sounding note must be in the key (A minor)
+    {
+        Rig r2;
+        r2.neutral();
+        r2.set (pid::pitKey, 9.0f); r2.set (pid::pitScale, 1.0f); r2.set (pid::pitMode, 1.0f);
+        const int offsets[16] = { 0, 2, 4, 5, 7, -2, 3, 12, 0, -5, 2, 9, 5, 0, 7, -3 };
+        for (int st = 0; st < 16; ++st) r2.set (pid::step (st, pid::fPitch), (float) offsets[st]);
+        const int notes[] = { 69, 72, 76, 74, 72, 71, 69, 67, 64, 65, 67, 69 };   // A natural minor
+        const size_t noteLen = 9000;   // 3/16 of a beat-ish: crosses step borders (6000 samples)
+        std::vector<float> L2 (96000 * 4);
+        double ph = 0.0;
+        for (size_t i = 0; i < L2.size(); ++i)
+        {
+            const int nn = notes[(i / noteLen) % 12];
+            ph += 440.0 * std::pow (2.0, (nn - 69) / 12.0) / r2.sr;
+            L2[i] = 0.4f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * ph);
+        }
+        auto R2 = L2;
+        r2.run (L2, R2);
+        const bool inA[12] = { true, false, true, false, true, true, false, true, false, true, false, true };  // C..B for A minor
+        int measured = 0, outside = 0;
+        for (size_t pos = 96000 * 2; pos + 4000 < L2.size(); pos += 250)
+        {
+            // only windows that lie completely inside one note and one step
+            // (a window across a border measures a blend of two correct notes)
+            const long src = (long) pos - 2400, win = 3072, guard = 400;
+            const long inNote = src % (long) noteLen, inStep = src % 6000;
+            if (inNote < guard || inNote + win + guard > (long) noteLen || inStep < guard || inStep + win + guard > 6000)
+                continue;
+            const float m = detectAt (L2, pos, r2.sr);
+            if (m < 0.0f) continue;
+            ++measured;
+            if (! inA[((int) std::lround (m) % 12 + 12) % 12])
+            {
+                ++outside;
+                const long srcPos = (long) pos - 2400;
+                if (std::getenv ("BETON_VERBOSE")) std::printf ("      outside: note %.2f at %ld  (into note %ld / %ld, into step %ld / 6000)\n", m, (long) pos,
+                             srcPos % (long) noteLen, (long) noteLen, srcPos % 6000);
+            }
+        }
+        char msg[160];
+        std::snprintf (msg, sizeof (msg), "KEY mode, melody across step borders: %d measurements, all in A minor", measured);
+        check (measured > 40 && outside == 0, msg, outside);
+    }
 }
 
 void testTime()
@@ -596,11 +643,41 @@ void renderDemos (const juce::File& dir)
                            { 81, "texture_grain_concrete" }, { 86, "texture_rust_bloom" },
                            { 101, "space_launch_pad" }, { 102, "space_metro_echo" }, { 114, "space_frozen_hall" } };
 
+    if (std::getenv ("BETON_GRAIN_CHECK"))
+    {
+        const char* names[] = { "grain_key", "grain_interval", "grain_free" };
+        for (int v = 0; v < 3; ++v)
+        {
+            Rig rig (sr, 512);
+            rig.proc->selectFactoryPreset (0);
+            rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 1.0f);
+            rig.set (pid::pitMode, v == 0 ? 1.0f : 0.0f);
+            rig.set (pid::grnQuant, v == 2 ? 0.0f : 1.0f);
+            rig.set (pid::grnMix, 100.0f); rig.set (pid::grnSize, 120.0f); rig.set (pid::grnDensity, 30.0f);
+            rig.set (pid::grnPitJit, 7.0f); rig.set (pid::grnPosJit, 45.0f);
+            auto L = melody;
+            if (auto* held = std::getenv ("BETON_GRAIN_NOTE"))
+                L = sine (melody.size(), 440.0 * std::pow (2.0, (std::atoi (held) - 69) / 12.0), sr, 0.3f);
+            auto R = L;
+            rig.run (L, R);
+            juce::AudioBuffer<float> out (2, (int) L.size());
+            std::copy (L.begin(), L.end(), out.getWritePointer (0));
+            std::copy (R.begin(), R.end(), out.getWritePointer (1));
+            const auto file = dir.getChildFile (juce::String (names[v]) + ".wav");
+            file.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (new juce::FileOutputStream (file), sr, 2, 24, {}, 0));
+            if (writer != nullptr) writer->writeFromAudioSampleBuffer (out, 0, out.getNumSamples());
+        }
+        return;
+    }
+
     // generated presets: two per character, same seed sequence every time
     {
         Rig rig (sr, 512);
         rig.proc->selectFactoryPreset (0);
         rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 1.0f);   // the demo melody is in A minor
+        rig.proc->generator.setSeed (20261214);
         for (int ch = 0; ch < PresetGenerator::numCharacters - 1; ++ch)
             for (int k = 0; k < 2; ++k)
             {
@@ -627,6 +704,7 @@ void renderDemos (const juce::File& dir)
     for (const auto& d : demos)
     {
         Rig rig (sr, 512);
+        rig.set (pid::pitKey, 9.0f); rig.set (pid::pitScale, 1.0f);   // the demo melody is in A minor
         rig.proc->selectFactoryPreset (d.program);
         if (d.program == 0)
             rig.set (pid::dryWet, 0.0f);

@@ -179,7 +179,7 @@ MainView::MainView (BetonProcessor& p, std::function<void (int)> scaleFn)
     keyBox = std::make_unique<LabeledBox> ("KEY", std::make_unique<ParamCombo> (p, pid::pitKey, choices::keys()));
     scaleBox = std::make_unique<LabeledBox> ("SCALE", std::make_unique<ParamCombo> (p, pid::pitScale, scaleNames));
     modeSwitch = std::make_unique<Switch> (p, pid::pitMode, "DETECT", "SNAP MODE", colours::ochreLight, "DET", "INT");
-    modeSwitch->setTooltip ("Down (INT): offsets snap as intervals from the key.\nUp (DET): the source pitch is detected and the result lands exactly on a note of the key.");
+    modeSwitch->setTooltip ("Up (DET, default): the playing note is tracked continuously - every result lands on a note of the key.\nDown (INT): fixed intervals without pitch tracking (drums, chords, noise).");
     for (Component* c : { (Component*) keyBox.get(), (Component*) scaleBox.get(), (Component*) modeSwitch.get() })
         pitchPanel.addAndMakeVisible (c);
 
